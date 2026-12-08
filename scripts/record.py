@@ -571,6 +571,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Page notices show in the screen's bottom-left corner; the page shows its own if this fails.
             text = str(json.loads(body or b"{}").get("text") or "").strip()[:120]
             return self._send(200, {"overlay": bool(text) and status_overlay("toast " + text)})
+        if path == "/api/change-screen":
+            # "Change screen": relaunch the recorder's Chrome with the picker, so the user can choose.
+            CTX["pick"] = True
+            threading.Thread(target=relaunch_chrome, args=(f"http://localhost:{CTX['port']}/",), daemon=True).start()
+            return self._send(200, {"ok": True})
+        if path == "/api/capture-source":
+            # What the user just shared becomes the default, until they change it again.
+            req = json.loads(body or b"{}")
+            label, surface = str(req.get("label") or ""), str(req.get("surface") or "")
+            name = None
+            if surface == "monitor":
+                name = "Entire screen"
+            elif surface == "window" and label.startswith("window:") and os.path.exists(OVERLAY_BIN):
+                wid = label.split(":")[1]
+                try:
+                    name = subprocess.run([OVERLAY_BIN, "--window-title", wid], capture_output=True, text=True,
+                                          timeout=3).stdout.strip() or None
+                except (OSError, subprocess.TimeoutExpired):
+                    name = None
+            was_picking = CTX.pop("pick", False)
+            if name:
+                write_json(CAPTURE_PATH, {"source": name})
+            return self._send(200, {"ok": True, "default": name, "picked": was_picking})
         if path == "/api/countdown":
             # The page asks for the 3-2-1 across the whole screen; it shows its own if this fails.
             return self._send(200, {"overlay": status_overlay("countdown 3")})
@@ -816,6 +839,38 @@ end tell
 """
 
 
+# Which screen or window the recorder's Chrome shares without asking. Chrome picks the source
+# whose title matches; when nothing matches (or while the user is choosing), it shows its picker.
+CAPTURE_PATH = os.path.join(HOME_DIR, "capture.json")
+PICK = "__show-the-picker__"
+
+
+def capture_source():
+    if CTX.get("pick"):
+        return PICK
+    try:
+        with open(CAPTURE_PATH) as f:
+            return json.load(f).get("source") or "Entire screen"
+    except (OSError, ValueError):
+        return "Entire screen"
+
+
+def relaunch_chrome(url):
+    """Quit the recorder's own Chrome (its profile only) and open the page again, so a new
+    capture source takes effect. The open conversation survives: the page rejoins it."""
+    profile = f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}"
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if "MacOS/Google Chrome " in cmd and profile in cmd:
+            try:
+                os.kill(int(pid), 15)
+            except (OSError, ValueError):
+                pass
+    time.sleep(2.5)
+    open_page(url)
+
+
 def open_page(url):
     """Open the recorder ready to record: a Chrome app window with its own profile, launched
     with a flag that picks the entire screen without the picker. The mic is asked for once;
@@ -825,7 +880,7 @@ def open_page(url):
         r = subprocess.run(["open", "-na", CHROME, "--args",
                             f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}",
                             f"--app={url}?auto=1",
-                            "--auto-select-desktop-capture-source=Entire screen",
+                            f"--auto-select-desktop-capture-source={capture_source()}",
                             # Lets the server ask this window what's under the pointer (cdp.py). Local
                             # only, and this profile is the recorder's own, with no sign-ins.
                             f"--remote-debugging-port={cdp.PORT}",

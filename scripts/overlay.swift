@@ -554,6 +554,13 @@ final class StatusCtl {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+// overlay --window-title ID: print a window's title (to remember which window the user shares).
+if let i = CommandLine.arguments.firstIndex(of: "--window-title"), i + 1 < CommandLine.arguments.count,
+   let wid = UInt32(CommandLine.arguments[i + 1]) {
+    let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(wid)) as? [[String: Any]]
+    print((info?.first?[kCGWindowName as String] as? String) ?? "")
+    exit(0)
+}
 if CommandLine.arguments.contains("--status") {
     StatusCtl.shared.setup()
     DispatchQueue.global().async {

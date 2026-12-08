@@ -483,6 +483,12 @@ async function setup(auto) {
   }
   $('screen').srcObject = screenStream;
   $('empty').style.display = 'none';
+  {  // remember what's shared, so it's picked automatically next time
+    const t = screenStream.getVideoTracks()[0], st = t.getSettings();
+    fetch('/api/capture-source', { method: 'POST', body: JSON.stringify({ label: t.label, surface: st.displaySurface }) })
+      .then((r) => r.json()).then((j) => { if (j.picked) toast(j.default ? `Got it: “${j.default}” is your default now` : 'Shared. Chrome will ask again next time'); })
+      .catch(() => {});
+  }
   $('stage').setAttribute('data-shared', '');
   screenStream.getVideoTracks()[0].addEventListener('ended', async () => {
     if (clip) await stop();
@@ -997,7 +1003,11 @@ inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
 inner('btnStop').addEventListener('click', stop);
 inner('btnDiscard').addEventListener('click', discard);
-inner('btnChange').addEventListener('click', changeScreen);
+// Change screen: Chrome reopens with its picker; what you pick becomes the default next time.
+inner('btnChange').addEventListener('click', async () => {
+  toast('Reopening so you can pick a screen or window…');
+  await fetch('/api/change-screen', { method: 'POST' }).catch(() => {});
+});
 document.addEventListener('keydown', (e) => {
   if (!e.altKey || e.code !== 'KeyR' || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
