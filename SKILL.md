@@ -75,7 +75,7 @@ MD
 The page (`recorder/index.html`) updates itself when you edit it: changes only
 inside its `<style>` block are applied in place, and any other change reloads
 the page once no clip is recording. A reload stops the screen share, so the
-user has to share again. Changes to `record.py` need a new session.
+user has to share again. Changes to `record.py` need a new session. Never restart while the user is recording a demo take: `record.py --end` refuses then (it says so); wait for the take to stop, and say in the reply that the change is waiting.
 
 To show the user something to look at and react to (design options, a mockup,
 a diagram, a chart), write it as an HTML page (or an image) and put it in the

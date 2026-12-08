@@ -1242,7 +1242,7 @@ window.addEventListener('pagehide', () => { if (!ended) navigator.sendBeacon('/a
 // ---------------------------------------------------------------- live updates
 // When Claude edits this page, pick up the change without a manual reload.
 // Style-only edits are swapped in place (the screen share keeps going). Other
-// edits reload the page, but never mid-clip: they wait until it is sent or discarded.
+// edits reload the page, but never mid-clip or mid-demo: they wait until it's sent, discarded or stopped.
 let pageHTML = null, reloadPending = false;
 const noStyle = (h) => h.replace(/<style>[\s\S]*?<\/style>/, '');
 async function watchPage() {
@@ -1257,7 +1257,8 @@ async function watchPage() {
         toast('Claude updated the page');
       } else reloadPending = true;
     }
-    if (reloadPending && !clip && !busy && !ended) {
+    if (reloadPending && take && !watchPage.told) { watchPage.told = true; toast('Claude updated the page; it refreshes when your demo stops'); }
+    if (reloadPending && !clip && !take && !busy && !ended) {  // never mid-clip or mid-demo
       sessionStorage.setItem('liveReload', JSON.stringify({ shared: !!screenStream }));
       location.reload();
       return;

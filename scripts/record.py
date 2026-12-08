@@ -472,7 +472,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/settings":
             return self._send(200, load_settings())
         if path == "/api/ping":
-            return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False)})
+            takes = sum(1 for t in TAKES.values() if not t["ready"] and time.time() - t.get("last", t["created"]) < 15)
+            return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False),
+                                    "takes": takes})
         if path == "/api/state":
             with LOCK:
                 S["page_seen"] = time.time()
@@ -565,6 +567,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, {"error": "bad chunk"})
             with open(os.path.join(t["dir"], f"{kind}.webm"), "ab") as f:
                 f.write(body)
+            t["last"] = time.time()  # a take is "running" while its chunks keep arriving
             return self._send(200, {"ok": True})
         if path == "/api/take/stop":
             tid = parse_qs(url.query).get("id", [""])[0]
@@ -1038,6 +1041,7 @@ def main():
     ap.add_argument("--demo", metavar="FILE", help='Claude shows you back: play {"steps": [...], "reply": "…"} in the Canvas, record it, post it')
     ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
     ap.add_argument("--end", action="store_true", help="end the conversation")
+    ap.add_argument("--force", action="store_true", help="with --end: end even while a demo take is recording")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="args after -- go to process_video.py")
     args = ap.parse_args()
@@ -1085,6 +1089,9 @@ def main():
         return
     if args.end:
         session = live_session()
+        if session and not args.force and session["ping"].get("takes"):
+            # Ending the server would cut a demo take short: refuse, so a restart waits for it.
+            sys.exit("A demo take is recording. Not ending; wait for it to stop (or pass --force).")
         if session:
             api(session, "/api/end", {})
             for _ in range(100):  # wait for the server to shut down, so a new session doesn't find it
