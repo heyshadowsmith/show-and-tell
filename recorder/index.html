@@ -226,6 +226,11 @@
              background: var(--panel-2); border: 1px solid var(--ui-border); font-size: 13.5px; color: var(--ui-muted-foreground); max-width: 92%; }
   .working[data-show] { display: flex; animation: rise .28s ease-out; }
   /* While Claude works, the logo comes alive: the voice bars talk and the capture corners breathe. */
+  /* The header logo does the same while Claude works. */
+  body[data-working] h1 .logo .lc { transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
+  body[data-working] h1 .logo .lb { transform-box: fill-box; transform-origin: center; animation: talk 0.9s ease-in-out infinite; }
+  body[data-working] h1 .logo .b1 { animation-delay: -0.3s; } body[data-working] h1 .logo .b2 { animation-duration: 0.75s; }
+  body[data-working] h1 .logo .b3 { animation-delay: -0.55s; animation-duration: 1.05s; }
   .logo-live { width: 26px; height: 26px; flex: none; overflow: visible; }
   .logo-live .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
                    transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
@@ -270,7 +275,7 @@
 <main>
  <div class="wrap">
   <div class="head">
-  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g></svg>Show and tell</h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g></svg>Show and tell</h1>
   </div>
   <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
 
@@ -779,6 +784,20 @@ function renderPoints(p) {
   if (!firstRender && canvasMarks.length && canvasNow) showView('canvas');
 }
 
+// While Claude works, the tab's icon talks too: the logo's bars bounce, redrawn a few times a second.
+const favLink = document.querySelector('link[rel="icon"]'), favStill = favLink.href;
+let favTimer = null;
+function favFrame(t) {
+  const h = [0, 1, 2].map((i) => 4 + 8 * (0.5 + 0.5 * Math.sin(t * [7, 9, 6][i] + i * 1.7)));
+  const bars = h.map((v, i) => `<rect x="${10.4 + i * 4.4}" y="${16 - v / 2}" width="2.4" height="${v}" rx="1.2"/>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141">${bars}</g></svg>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(svg);
+}
+function animateFavicon(on) {
+  if (on && !favTimer) favTimer = setInterval(() => { favLink.href = favFrame(performance.now() / 1000); }, 120);
+  if (!on && favTimer) { clearInterval(favTimer); favTimer = null; favLink.href = favStill; }
+}
+
 function render(s) {
   renderCanvas(s.canvas);
   renderPoints(s.points);
@@ -802,6 +821,8 @@ function render(s) {
 
   const working = s.messages.some((m) => m.state === 'claimed');
   $('working').toggleAttribute('data-show', working);
+  document.body.toggleAttribute('data-working', working);
+  animateFavicon(working);
   $('workingText').textContent = s.status ? s.status : 'Claude is working…';
 
   const p = $('presence');
