@@ -14,8 +14,8 @@ out loud, without typing a prompt.
 
 **You show**
 
-- **Record a clip.** One click (or <kbd>⌥</kbd><kbd>R</kbd> from any app) gives a
-  screen-wide 3-2-1, then records your whole screen and your voice. A red frame
+- **Record a clip.** One click (or <kbd>⌥</kbd><kbd>R</kbd> from any app) starts recording
+  your whole screen and your voice right away. A red frame
   goes around the screen while it records.
 - **Point and ask.** Click, or hold the pointer still, and say "this". Claude gets
   a screenshot with the spot marked.

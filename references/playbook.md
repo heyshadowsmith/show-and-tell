@@ -68,7 +68,7 @@ installs), and give the exact command.
 
 - Seeing options and picking, not describing them.
 - Things that work across every app: the red recording frame, floating Send /
-  Discard, the screen-wide countdown and edge light.
+  Discard and the edge light. Recording starts at once (the countdown was dropped).
 - Small, precise polish requests ("16px on every side", "more lime in the CSS"),
   done exactly and shown straight away.
 - Being asked before anything heavy (a native app) and told plainly when

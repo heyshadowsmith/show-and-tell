@@ -112,8 +112,6 @@
   
   .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: pulse 1.2s infinite; flex: none; }
   @keyframes pulse { 50% { opacity: .3; } }
-  .countdown { position: absolute; inset: 0; display: none; place-items: center; font-size: 120px;
-               font-family: var(--ui-font-display); font-weight: 500; color: var(--ui-primary); background: oklch(0 0 0 / .55); }
   .toast { position: absolute; left: 50%; top: 16px; translate: -50% 0; background: var(--ui-primary); color: var(--ui-primary-foreground);
            padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .25s, translate .25s; pointer-events: none; }
   .toast[data-show] { opacity: 1; translate: -50% 4px; }
@@ -828,7 +826,6 @@ function render(s) {
   firstRender = false;
   const thread = $('thread');
   const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
-  const countBefore = rendered.size;
   const before = thread.scrollHeight;
   $('welcome').style.display = s.messages.length ? 'none' : '';
   const ids = new Set(s.messages.map((m) => m.id));
