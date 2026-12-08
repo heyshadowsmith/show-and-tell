@@ -196,6 +196,8 @@
 
   /* ---------------- conversation */
   aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; height: 100vh; }  /* head, camera tile, thread, dock */
+  /* Each part keeps its own row, so hiding the camera tile never shifts the thread or the buttons. */
+  aside > .chat-head { grid-row: 1; } aside > .cam-tile { grid-row: 2; } aside > .thread { grid-row: 3; } aside > .controls.dock { grid-row: 4; }
   .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--ui-border); }
   .chat-head h2 { margin: 0; font-family: var(--ui-font-display); font-weight: 500; font-size: 19px; }
   .presence { display: flex; align-items: center; gap: 7px; color: var(--ui-muted-foreground); font-size: 12.5px; }
