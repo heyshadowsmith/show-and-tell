@@ -1251,7 +1251,7 @@ async function watchPage() {
     else if (html !== pageHTML) {
       // Styles always apply at once, even when the rest has to wait for a reload (mid-clip or demo).
       const css = new DOMParser().parseFromString(html, 'text/html').querySelector('style');
-      document.querySelector('style').textContent = css ? css.textContent : '';
+      document.querySelectorAll('style').forEach((st) => { if (st.textContent.includes('--ui-primary')) st.textContent = css ? css.textContent : ''; });
       if (noStyle(html) === noStyle(pageHTML)) toast('Claude updated the page');
       else reloadPending = true;
       pageHTML = html;
