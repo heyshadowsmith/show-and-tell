@@ -133,6 +133,11 @@ glides to each target, real input does the clicking and typing, captions show
 it short (5–8 steps), number the captions, and use exact selectors (the element
 paths from `events.jsonl` work).
 
+**Saved things.** The user keeps pages with **☆ Save** in the header (or ask you: run
+`record.py --save [FILE] --title "…"`, which saves FILE, or what's on the Canvas now). They live in
+`~/.show-and-tell/saved/` across sessions, and **⌘K** (or the Saved button) opens a quick
+switcher to put one back on the Canvas. Save only what the user asks to keep.
+
 **Point back.** To show what you mean, ring it on the stage:
 
 ```bash

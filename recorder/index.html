@@ -169,6 +169,30 @@
   .composer .round:disabled { cursor: default; opacity: .6; }
   .composer .round:not(:disabled):active { transform: scale(.92); }
   .composer .round:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+  /* Saved things: ☆ Save keeps the Canvas page; ⌘K opens the quick switcher. */
+  .head-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .head-actions [hidden] { display: none; }
+  #btnSave[data-saved] { color: var(--ui-primary); border-color: var(--ui-primary); }
+  #btnSave[data-saved] svg { fill: currentColor; }
+  .sw-kbd { font: 600 11px var(--ui-font-mono); border: 1px solid var(--ui-border); border-radius: 5px; padding: 0 5px; margin-left: 2px; color: var(--ui-muted-foreground); }
+  .switcher { position: fixed; inset: 0; z-index: 60; display: none; align-items: flex-start; justify-content: center; padding-top: 14vh; background: rgb(0 0 0 / .55); backdrop-filter: blur(2px); }
+  .switcher[data-open] { display: flex; }
+  .sw-panel { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: 0 24px 80px rgb(0 0 0 / .6), 0 0 0 1px rgb(196 241 65 / .15); overflow: hidden; }
+  .sw-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--ui-border); }
+  .sw-top svg { width: 18px; height: 18px; color: var(--ui-muted-foreground); flex: none; }
+  #swFilter { flex: 1; background: none; border: 0; outline: 0; color: var(--ui-foreground); font: 15px var(--ui-font-sans); }
+  #swFilter::placeholder { color: var(--ui-muted-foreground); }
+  .sw-list { list-style: none; margin: 0; padding: 6px; max-height: 52vh; overflow-y: auto; }
+  .sw-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 9px; cursor: pointer; }
+  .sw-item[aria-selected="true"] { background: var(--ui-muted); box-shadow: inset 3px 0 0 var(--ui-primary); }
+  .sw-ic { width: 30px; height: 30px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--ui-border); display: grid; place-items: center; flex: none; color: var(--ui-primary); font: 600 13px var(--ui-font-sans); }
+  .sw-t { flex: 1; min-width: 0; } .sw-t b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sw-t span { font-size: 12px; color: var(--ui-muted-foreground); }
+  .sw-del { opacity: 0; border: 0; background: none; color: var(--ui-muted-foreground); cursor: pointer; font-size: 16px; padding: 2px 6px; border-radius: 6px; }
+  .sw-item:hover .sw-del, .sw-item[aria-selected="true"] .sw-del { opacity: 1; } .sw-del:hover { color: var(--rec); background: rgb(255 255 255 / .06); }
+  .sw-empty { padding: 26px 16px; text-align: center; color: var(--ui-muted-foreground); }
+  .sw-foot { display: flex; gap: 14px; padding: 9px 14px; border-top: 1px solid var(--ui-border); font-size: 12px; color: var(--ui-muted-foreground); }
+  .sw-foot kbd { font: 600 11px var(--ui-font-mono); border: 1px solid var(--ui-border); border-radius: 4px; padding: 0 4px; margin-right: 3px; }
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   #btnTake button[aria-pressed="true"] { color: var(--rec); box-shadow: inset 0 0 0 1.5px var(--rec); }
   /* While a demo take runs: a red pill with its timer, in the top bar's empty right side. */
@@ -460,10 +484,19 @@
 </head>
 <body>
 <main>
+<div class="switcher" id="switcher" role="dialog" aria-label="Open a saved thing"><div class="sw-panel">
+  <div class="sw-top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="swFilter" placeholder="Open a saved thing…" autocomplete="off" spellcheck="false"></div>
+  <ul class="sw-list" id="swList"></ul>
+  <div class="sw-foot"><span><kbd>↑</kbd><kbd>↓</kbd>choose</span><span><kbd>↵</kbd>open</span><span><kbd>⌫</kbd>remove</span><span><kbd>esc</kbd>close</span><span style="margin-left:auto">☆ Save keeps what's on the Canvas</span></div>
+</div></div>
  <div class="wrap">
   <div class="head">
   <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   <span class="take-pill" id="takePill" title="Recording a demo"><i></i>Demo <span id="takeTime">00:00</span></span>
+  <div class="head-actions">
+    <button type="button" class="clear-btn" id="btnSave" hidden title="Keep what's on the Canvas, to open again any time (⌘K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg><span id="saveLabel">Save</span></button>
+    <button type="button" class="clear-btn" id="btnSwitch" title="Open something you saved (⌘K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h12"/></svg>Saved <kbd class="sw-kbd">⌘K</kbd></button>
+  </div>
   </div>
   <div class="stage" id="stage" data-view="canvas">
     <div class="empty" id="empty">
@@ -1111,6 +1144,7 @@ let canvasVersion = 0, firstRender = true, canvasNow = null;
 // user's app, whose content Claude doesn't control.
 addEventListener('message', async (e) => {
   if (e.source !== $('canvas').contentWindow || !canvasNow || canvasNow.url) return;
+  if (e.data && e.data.showAndTell === 'cmdk') return openSwitcher();
   const text = e.data && e.data.showAndTell === 'send' && String(e.data.text || '').trim();
   if (!text) return;
   const where = canvasNow.title ? `From the Canvas (${canvasNow.title})` : 'From the Canvas';
@@ -1118,6 +1152,8 @@ addEventListener('message', async (e) => {
   poll();
 });
 function renderCanvas(c) {
+  $('btnSave').hidden = !c;
+  if (c && (!canvasNow || c.version !== canvasNow.version)) { delete $('btnSave').dataset.saved; $('saveLabel').textContent = 'Save'; }
   if (!c && canvasNow) {  // cleared
     canvasNow = null; canvasVersion = 0;
     $('canvas').removeAttribute('src');
@@ -1319,6 +1355,62 @@ async function endConversation() {
 if (new URLSearchParams(location.search).has('auto')) setup(true);
 inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
+// Saved things: ☆ Save keeps the Canvas page; ⌘K (or the Saved button) opens the quick switcher.
+const SW_HEAD = { method: 'POST', headers: { 'X-Show-And-Tell': '1' } };
+let swItems = [], swSel = 0;
+const ago = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+function swRender() {
+  const q = $('swFilter').value.trim().toLowerCase();
+  const list = swItems.filter((it) => !q || it.title.toLowerCase().includes(q));
+  swSel = Math.max(0, Math.min(swSel, list.length - 1));
+  $('swList').innerHTML = list.length ? list.map((it, i) => `<li class="sw-item" role="option" aria-selected="${i === swSel}" data-id="${esc(it.id)}">
+    <span class="sw-ic">${it.url ? '↗' : esc((it.title.match(/[A-Za-z0-9]/) || ['•'])[0].toUpperCase())}</span>
+    <span class="sw-t"><b>${esc(it.title)}</b><span>${it.url ? esc(it.url) : esc(it.file || '')} · saved ${ago(it.saved)}</span></span>
+    <button type="button" class="sw-del" title="Remove from saved" aria-label="Remove">×</button></li>`).join('')
+    : `<li class="sw-empty">${swItems.length ? 'Nothing matches.' : 'Nothing saved yet. Press ☆ Save while something is on the Canvas.'}</li>`;
+  $('swList').querySelectorAll('.sw-item').forEach((li, i) => {
+    li.onmouseenter = () => { swSel = i; $('swList').querySelectorAll('.sw-item').forEach((x, k) => x.setAttribute('aria-selected', k === i)); };
+    li.onclick = (e) => e.target.closest('.sw-del') ? swDelete(li.dataset.id) : swOpen(li.dataset.id);
+  });
+  return list;
+}
+async function openSwitcher() {
+  $('switcher').toggleAttribute('data-open', true); $('swFilter').value = ''; swSel = 0;
+  swItems = (await (await fetch('/api/saved', { cache: 'no-store' })).json().catch(() => ({ items: [] }))).items || [];
+  swRender(); $('swFilter').focus();
+}
+function closeSwitcher() { $('switcher').removeAttribute('data-open'); }
+async function swOpen(id) {
+  closeSwitcher();
+  const r = await fetch('/api/saved/open', { ...SW_HEAD, body: JSON.stringify({ id }) }).catch(() => null);
+  if (!r || !r.ok) return toast('Could not open that');
+  poll();
+}
+async function swDelete(id) {
+  await fetch('/api/saved/delete', { ...SW_HEAD, body: JSON.stringify({ id }) }).catch(() => {});
+  swItems = swItems.filter((it) => it.id !== id); swRender(); $('swFilter').focus();
+}
+$('btnSwitch').addEventListener('click', openSwitcher);
+$('switcher').addEventListener('mousedown', (e) => { if (e.target === $('switcher')) closeSwitcher(); });
+$('swFilter').addEventListener('input', () => { swSel = 0; swRender(); });
+$('swFilter').addEventListener('keydown', (e) => {
+  const list = swRender();
+  if (e.key === 'ArrowDown') { e.preventDefault(); swSel = Math.min(list.length - 1, swSel + 1); swRender(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); swSel = Math.max(0, swSel - 1); swRender(); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (list[swSel]) swOpen(list[swSel].id); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeSwitcher(); }
+  else if ((e.key === 'Backspace' || e.key === 'Delete') && !$('swFilter').value && list[swSel]) { e.preventDefault(); swDelete(list[swSel].id); }
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); $('switcher').hasAttribute('data-open') ? closeSwitcher() : openSwitcher(); }
+});
+$('btnSave').addEventListener('click', async () => {
+  if ($('btnSave').dataset.saved !== undefined) return openSwitcher();
+  const r = await fetch('/api/saved/save', { ...SW_HEAD, body: JSON.stringify({ title: canvasNow && canvasNow.title }) }).catch(() => null);
+  if (!r || !r.ok) return toast('Could not save that');
+  const m = await r.json(); $('btnSave').dataset.saved = ''; $('saveLabel').textContent = 'Saved'; toast('Saved · ' + m.title + ' (⌘K to open)');
+});
+
 // The message box: Enter sends the text, Shift+Enter is a new line.
 const msgInput = $('msgInput'), composer = $('composer');
 function syncComposer() {

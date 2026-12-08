@@ -11,6 +11,8 @@
 // canvas and adds it to the conversation as a message from the user.
 (() => {
   const send = (text) => parent.postMessage({ showAndTell: 'send', text: String(text).slice(0, 2000) }, '*');
+  // ⌘K inside the Canvas opens the recorder's quick switcher for saved things.
+  addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); parent.postMessage({ showAndTell: 'cmdk' }, '*'); } });
 
   const style = document.createElement('style');
   style.textContent = `

@@ -51,6 +51,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
 VENV_PY = os.path.expanduser("~/.show-and-tell/venv/bin/python")
 HOME_DIR = os.path.expanduser("~/.show-and-tell")
+SAVED_DIR = os.path.join(HOME_DIR, "saved")  # Canvas pages the user chose to keep (☆ Save), across sessions
 SETTINGS_PATH = os.path.join(HOME_DIR, "settings.json")
 SESSION_PATH = os.path.join(HOME_DIR, "session.json")
 SETTING_KEYS = ()  # the page has no settings now; kept so old settings files load
@@ -336,6 +337,62 @@ RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
 
 
+# ---------------------------------------------------------------- saved things
+# Only what the user saves (☆ Save on the page, or record.py --save) is kept: a copy of the page and
+# the files it links to by relative path, plus meta.json. Live URLs are kept as a link.
+ASSET_RE = re.compile(r"""(?:src|href)\s*=\s*["']([^"'#?]+)["']""", re.I)
+
+
+def saved_list():
+    items = []
+    for d in sorted(os.listdir(SAVED_DIR)) if os.path.isdir(SAVED_DIR) else []:
+        try:
+            with open(os.path.join(SAVED_DIR, d, "meta.json")) as f:
+                m = json.load(f)
+            items.append({k: m.get(k) for k in ("id", "title", "saved", "url", "file")})
+        except (OSError, ValueError):
+            continue
+    return sorted(items, key=lambda m: m.get("saved") or 0, reverse=True)
+
+
+def save_item(title, path=None, url=None):
+    """Copy a page (and its relative assets) into the saved library. Returns the new item."""
+    title = (title or "").strip()[:80]
+    if url:
+        title = title or url
+    else:
+        path = os.path.realpath(path)
+        if not os.path.isfile(path):
+            raise ValueError(f"no such file: {path}")
+        title = title or os.path.splitext(os.path.basename(path))[0].replace("-", " ").replace("_", " ").title()
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "page"
+    sid = f"{slug}-{int(time.time())}"
+    d = os.path.join(SAVED_DIR, sid)
+    os.makedirs(d, exist_ok=True)
+    meta = {"id": sid, "title": title, "saved": time.time()}
+    if url:
+        meta["url"] = url
+    else:
+        src_dir, name = os.path.dirname(path), os.path.basename(path)
+        shutil.copy2(path, os.path.join(d, name))
+        meta["file"] = name
+        if name.lower().endswith((".html", ".htm")):
+            try:
+                text = open(path, encoding="utf-8", errors="replace").read()
+            except OSError:
+                text = ""
+            for rel in set(ASSET_RE.findall(text)):
+                if re.match(r"^([a-z]+:|/|\.\.)", rel, re.I):
+                    continue  # absolute, a URL, the kit (/kit.js), or outside the page's folder
+                a = os.path.realpath(os.path.join(src_dir, rel))
+                if a.startswith(src_dir + os.sep) and os.path.isfile(a) and os.path.getsize(a) < 50 * 1024 * 1024:
+                    os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                    shutil.copy2(a, os.path.join(d, rel))
+    with open(os.path.join(d, "meta.json"), "w") as f:
+        json.dump(meta, f)
+    return meta
+
+
 # Slash commands the page answers itself. Only these exact names leave the shell path, so a
 # command that merely starts with "/" (a path such as /bin/ls) still runs as typed.
 SLASH_LOCAL = {"/cost": [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "session_cost.py")]}
@@ -505,6 +562,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             takes = sum(1 for t in TAKES.values() if not t["ready"] and time.time() - t.get("last", t["created"]) < 15)
             return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False),
                                     "takes": takes})
+        if path == "/api/saved":
+            return self._send(200, {"items": saved_list()})
         if path == "/api/state":
             with LOCK:
                 S["page_seen"] = time.time()
@@ -789,6 +848,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
             preview = re.sub(r"[*_`#>\[\]]", "", text.strip().splitlines()[0])[:90]
             threading.Thread(target=status_overlay, args=("toast Claude replied · " + preview,), daemon=True).start()
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
+        if path.startswith("/api/saved/"):
+            # Copies and deletes files, so only this page and record.py: same check as /api/run.
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
+            req = json.loads(body or b"{}")
+            sid = os.path.basename(str(req.get("id") or ""))
+            if path == "/api/saved/save":
+                try:
+                    if req.get("path"):
+                        meta = save_item(req.get("title"), path=req["path"])
+                    else:
+                        with LOCK:
+                            c = dict(S["canvas"] or {})
+                        if not c:
+                            return self._send(400, {"error": "nothing on the Canvas"})
+                        meta = save_item(req.get("title") or c.get("title"), path=None if c.get("url") else os.path.join(c["dir"], c["file"]), url=c.get("url"))
+                except (ValueError, OSError) as e:
+                    return self._send(400, {"error": str(e)})
+                threading.Thread(target=status_overlay, args=("toast Saved · " + meta["title"],), daemon=True).start()
+                return self._send(200, meta)
+            d = os.path.join(SAVED_DIR, sid)
+            if not sid or not os.path.isfile(os.path.join(d, "meta.json")):
+                return self._send(404, {"error": "no such saved thing"})
+            if path == "/api/saved/delete":
+                shutil.rmtree(d, ignore_errors=True)
+                return self._send(200, {"ok": True})
+            if path == "/api/saved/open":
+                with open(os.path.join(d, "meta.json")) as f:
+                    meta = json.load(f)
+                canvas = {"url": meta["url"]} if meta.get("url") else {"dir": d, "file": meta["file"]}
+                with LOCK:
+                    v = (S["canvas"] or {}).get("version", 0) + 1
+                    S["canvas"] = canvas | {"title": meta.get("title", ""), "version": v}
+                return self._send(200, {"ok": True, "version": v})
+            return self._send(404, {"error": "unknown"})
         if path == "/api/canvas":
             req = json.loads(body or b"{}")
             title = (req.get("title") or "").strip()[:80]
@@ -892,7 +987,7 @@ def serve(args, extra):
 def api(session, path, payload=None, timeout=5):
     req = urllib.request.Request(f"http://127.0.0.1:{session['port']}{path}",
                                  data=json.dumps(payload or {}).encode() if payload is not None else None,
-                                 method="POST" if payload is not None else "GET")
+                                 method="POST" if payload is not None else "GET", headers={"X-Show-And-Tell": "1"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"{}")
 
@@ -1072,7 +1167,8 @@ def main():
     ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
     ap.add_argument("--canvas", metavar="FILE|URL", help="show an HTML page, an image, or a URL (like a dev server) in the Canvas tab")
-    ap.add_argument("--title", default="", help="with --canvas: a short title for it")
+    ap.add_argument("--title", default="", help="with --canvas or --save: a short title for it")
+    ap.add_argument("--save", nargs="?", const="", metavar="FILE", help="keep a page in the saved library (⌘K on the page): FILE, or what's on the Canvas now")
     ap.add_argument("--demo", metavar="FILE", help='Claude shows you back: play {"steps": [...], "reply": "…"} in the Canvas, record it, post it')
     ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
     ap.add_argument("--end", action="store_true", help="end the conversation")
@@ -1111,6 +1207,19 @@ def main():
         except ValueError as e:
             sys.exit(f"--point needs JSON: {e}")
         api(session, "/api/point", {"marks": marks})
+        return
+    if args.save is not None:
+        if args.save:
+            meta = save_item(args.title, path=os.path.abspath(args.save))  # works without a session
+        else:
+            session = live_session()
+            if not session:
+                sys.exit("No conversation is open.")
+            try:
+                meta = api(session, "/api/saved/save", {"title": args.title})
+            except urllib.error.HTTPError as e:
+                sys.exit(f"Not saved: {e.code} {e.read().decode(errors='replace')}")
+        print(f"Saved: {meta['title']} ({os.path.join(SAVED_DIR, meta['id'])})")
         return
     if args.canvas:
         session = live_session()
