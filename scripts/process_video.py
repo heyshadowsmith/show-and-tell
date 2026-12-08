@@ -182,6 +182,18 @@ def describe(ev, w, h):
     return ev["type"]
 
 
+def describe_element(el):
+    """'Point at code, not pixels': the element under the pointer in the Canvas, from the recorder's Chrome."""
+    bits = [f"`{el.get('selector') or el.get('tag')}`"]
+    if el.get("text"):
+        bits.append(f"“{el['text']}”")
+    if el.get("source"):
+        bits.append(f"source `{el['source']}`")
+    st = el.get("styles") or {}
+    bits.append(f"{el.get('size', '')}, font {st.get('font', '')}, padding {st.get('padding', '')}")
+    return "the element is " + " · ".join(b for b in bits if b.strip()) + f" on {el.get('page', '')}"
+
+
 def fmt_ts(t):
     t = int(round(t))
     h, rem = divmod(t, 3600)
@@ -253,6 +265,8 @@ def write_prompt(out_dir, source, duration, frames, segments, transcript_note, e
         while ev_i < len(events) and events[ev_i]["t"] < ev_end:
             e = events[ev_i]
             said.append((e["t"], f"> [{fmt_ts(e['t'])}] {describe(e, *shot_size)}"))
+            if e.get("element"):
+                said.append((e["t"], f"> [{fmt_ts(e['t'])}] ↳ {describe_element(e['element'])}"))
             ev_i += 1
         said.sort(key=lambda x: x[0])
         lines += ([text for _, text in said] if said else ["_(nothing said)_"]) + [""]

@@ -43,6 +43,9 @@ import webbrowser
 import urllib.parse
 from urllib.parse import urlparse, parse_qs
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cdp  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
 VENV_PY = os.path.expanduser("~/.show-and-tell/venv/bin/python")
@@ -181,6 +184,11 @@ def start_overlay(m):
                 if ev.get("type") == "discard":
                     update(m["id"], discard=True)  # the page sees this and throws the clip away
                     continue
+                if ev.get("type") in ("click", "dwell") and "gx" in ev:
+                    # Point at code, not pixels: what element is under the pointer in the Canvas.
+                    el = cdp.element_at(ev["gx"], ev["gy"], f"http://localhost:{CTX['port']}")
+                    if el:
+                        ev["element"] = el
                 if ev.get("type") in ("click", "dwell", "draw"):
                     f.write(json.dumps(ev) + "\n")
                     f.flush()
@@ -689,7 +697,7 @@ def serve(args, extra):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     CTX["server"] = server
-    port = server.server_address[1]
+    port = CTX["port"] = server.server_address[1]
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=build_overlay, daemon=True).start()
@@ -780,6 +788,9 @@ def open_page(url):
                             f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}",
                             f"--app={url}?auto=1",
                             "--auto-select-desktop-capture-source=Entire screen",
+                            # Lets the server ask this window what's under the pointer (cdp.py). Local
+                            # only, and this profile is the recorder's own, with no sign-ins.
+                            f"--remote-debugging-port={cdp.PORT}",
                             "--no-first-run", "--no-default-browser-check", "--start-fullscreen"],
                            capture_output=True, text=True)
         if r.returncode == 0:

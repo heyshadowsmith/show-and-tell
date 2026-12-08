@@ -33,7 +33,9 @@ func locate(_ p: NSPoint) -> [String: Any] {
     let i = screens.firstIndex { NSMouseInRect(p, $0.frame, false) } ?? 0
     let f = screens[i].frame
     let r = { (v: CGFloat) in Double((v * 10000).rounded() / 10000) }
-    return ["screen": i, "x": r((p.x - f.minX) / f.width), "y": r(1 - (p.y - f.minY) / f.height)]
+    let top = screens.first?.frame.maxY ?? f.maxY  // gx/gy: points from the main display's top-left, like CSS screenX/Y
+    return ["screen": i, "x": r((p.x - f.minX) / f.width), "y": r(1 - (p.y - f.minY) / f.height),
+            "gx": Double(p.x), "gy": Double(top - p.y)]
 }
 
 struct Ripple { let at: NSPoint; let start: TimeInterval }
