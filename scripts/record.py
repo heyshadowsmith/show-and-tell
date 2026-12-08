@@ -28,6 +28,7 @@ import argparse
 import datetime
 import http.server
 import json
+import mimetypes
 import os
 import queue
 import shutil
@@ -38,6 +39,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+import urllib.parse
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,7 +57,7 @@ PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
 LOCK = threading.Lock()
-S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "claude_seen": 0.0, "next_id": 1}
+S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "claude_seen": 0.0, "next_id": 1}
 CTX = {}
 WORK = queue.Queue()
 
@@ -292,7 +294,9 @@ def public_state():
         p["thumb"] = bool(m.get("thumb"))
         p["video"] = m.get("kind") == "video" and m.get("state") in ("ready", "claimed", "answered")
         msgs.append(p)
+    c = S["canvas"]
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
+            "canvas": {"version": c["version"], "title": c["title"]} if c else None,
             "claudeListening": time.time() - S["claude_seen"] < 4}
 
 
@@ -393,6 +397,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["page_seen"] = time.time()
                 S["page_left"] = None
                 return self._send(200, public_state())
+        if path.startswith("/canvas/"):
+            # Pages Claude made for the Canvas tab: files inside the folder it pointed at, nothing else.
+            c = S["canvas"]
+            if not c:
+                return self._send(404, {"error": "no canvas"})
+            rel = urllib.parse.unquote(path[len("/canvas/"):]) or c["file"]
+            full = os.path.realpath(os.path.join(c["dir"], rel))
+            if not full.startswith(c["dir"] + os.sep) or not os.path.isfile(full):
+                return self._send(404, {"error": "not found"})
+            ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype.endswith(("+xml", "javascript", "json")):
+                ctype += "; charset=utf-8"
+            return self._file(full, ctype)
         if path in ("/media/thumb", "/media/video"):
             m = self._msg(url.query)
             if not m:
@@ -514,6 +531,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["messages"].append({"id": mid, "role": "claude", "text": text, "created": time.time()})
                 S["status"] = ""
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
+        if path == "/api/canvas":
+            f = os.path.realpath(json.loads(body or b"{}").get("path") or "")
+            if not os.path.isfile(f):
+                return self._send(400, {"error": f"no such file: {f}"})
+            title = (json.loads(body or b"{}").get("title") or "").strip()[:80]
+            with LOCK:
+                v = (S["canvas"] or {}).get("version", 0) + 1
+                S["canvas"] = {"dir": os.path.dirname(f), "file": os.path.basename(f), "title": title, "version": v}
+            return self._send(200, {"ok": True, "version": v})
         if path == "/api/status":
             with LOCK:
                 S["status"] = (json.loads(body or b"{}").get("text") or "").strip()[:200]
@@ -699,6 +725,8 @@ def main():
     ap.add_argument("--keep", action="store_true", help="keep the recordings when the conversation ends")
     ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
+    ap.add_argument("--canvas", metavar="FILE", help="show an HTML page (or image) in the page's Canvas tab")
+    ap.add_argument("--title", default="", help="with --canvas: a short title for it")
     ap.add_argument("--end", action="store_true", help="end the conversation")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="args after -- go to process_video.py")
@@ -711,6 +739,15 @@ def main():
         return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply)
     if args.status is not None:
         return post("/api/status", args.status)
+    if args.canvas:
+        session = live_session()
+        if not session:
+            sys.exit("No conversation is open.")
+        try:
+            api(session, "/api/canvas", {"path": os.path.abspath(args.canvas), "title": args.title})
+        except urllib.error.HTTPError as e:
+            sys.exit(f"Not shown: {e.code} {e.read().decode(errors='replace')}")
+        return
     if args.end:
         session = live_session()
         if session:

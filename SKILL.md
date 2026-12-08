@@ -74,6 +74,20 @@ inside its `<style>` block are applied in place, and any other change reloads
 the page once no clip is recording. A reload stops the screen share, so the
 user has to share again. Changes to `record.py` need a new session.
 
+To show the user something to look at and react to (design options, a mockup,
+a diagram, a chart), write it as an HTML page (or an image) and put it in the
+page's **Canvas** tab, next to their screen, instead of opening a new browser tab:
+
+```bash
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --canvas /path/to/options.html --title "Logo options"
+```
+
+The page switches to the Canvas tab. Files next to the HTML (images, SVGs, CSS)
+load with relative paths. Show again with the same or a new file to update it.
+Label options clearly (A, B, C…) so the user can refer to them in a clip. The
+canvas runs sandboxed, so it can't call the recorder's API. Keep the dark theme
+and give it a background, so it doesn't look like a blank page.
+
 Replies support a small Markdown subset (paragraphs, lists, headings, `code`,
 code blocks, **bold**, links). Keep them short and conversational, the way
 you'd answer in chat. Also give the same summary in the terminal. To end the

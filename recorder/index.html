@@ -57,7 +57,22 @@
   h1 .logo { width: 36px; height: 36px; flex: none; }
   .sub { color: var(--ui-muted-foreground); margin: 0 0 20px; max-width: 62ch; }
 
-  .steps { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0 0 14px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; }
+  .tabs { display: flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--ui-muted); }
+  .tabs button { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border: 0; border-radius: 999px;
+                 background: transparent; color: var(--ui-muted-foreground); font: 500 14px var(--ui-font-sans); cursor: pointer; }
+  .tabs button svg { width: 16px; height: 16px; }
+  .tabs button:hover { color: var(--ui-foreground); }
+  .tabs button[aria-selected="true"] { background: var(--panel-2); color: var(--ui-foreground); box-shadow: 0 0 0 1px var(--ui-border); }
+  .tabs button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 1px; }
+  .tabs .new { position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--ui-primary); display: none; }
+  .tabs .new[data-show] { display: block; }
+  .stage iframe#canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--panel); display: none; }
+  .stage .canvas-empty { display: none; }
+  .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
+  .stage[data-view="canvas"] iframe#canvas:not([src]) ~ .canvas-empty { display: grid; }
+  .stage[data-view="canvas"] video#screen, .stage[data-view="canvas"] #empty { visibility: hidden; }
   .steps li { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
               background: var(--ui-muted); color: var(--ui-muted-foreground); font-size: 14px; font-weight: 500;
               transition: background .2s, color .2s; }
@@ -227,11 +242,17 @@
   </div>
   <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
 
+  <div class="toolbar">
   <ol class="steps" id="steps" aria-label="Progress">
     <li data-step="1" data-current><span class="n">1</span>Share a screen</li>
     <li data-step="2"><span class="n">2</span>Record a clip</li>
     <li data-step="3"><span class="n">3</span>Send to Claude</li>
   </ol>
+  <div class="tabs" role="tablist" aria-label="View">
+    <button type="button" role="tab" id="tabScreen" aria-selected="true" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Screen</button>
+    <button type="button" role="tab" id="tabCanvas" aria-selected="false" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span id="canvasLabel">Canvas</span><i class="new" id="canvasNew"></i></button>
+  </div>
+  </div>
 
   <div class="stage" id="stage">
     <div class="empty" id="empty">
@@ -239,6 +260,11 @@
       <div>Click <b>Share screen</b> once. It stays shared for the whole conversation.</div>
     </div>
     <video id="screen" autoplay muted playsinline></video>
+    <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
+    <div class="empty canvas-empty" id="canvasEmpty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:44px;height:44px;opacity:.8" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+      <div>Nothing here yet. When Claude makes something for you to look at, like options or a mockup, it shows up here.</div>
+    </div>
     <div class="badge" id="badge"><span class="dot"></span><span id="timer">00:00</span></div>
     <div class="countdown" id="countdown">3</div>
     <div class="toast" id="toast" role="status"></div>
@@ -679,7 +705,29 @@ function renderClaude(m) {
   rendered.set(m.id, el);
 }
 
+// ---------------------------------------------------------------- Screen | Canvas tabs
+let canvasVersion = 0, firstRender = true;
+function showView(view) {
+  $('stage').dataset.view = view;
+  $('tabScreen').setAttribute('aria-selected', view === 'screen');
+  $('tabCanvas').setAttribute('aria-selected', view === 'canvas');
+  if (view === 'canvas') $('canvasNew').removeAttribute('data-show');
+}
+$('tabScreen').addEventListener('click', () => showView('screen'));
+$('tabCanvas').addEventListener('click', () => showView('canvas'));
+function renderCanvas(c) {
+  if (!c || c.version === canvasVersion) return;
+  canvasVersion = c.version;
+  $('canvas').src = '/canvas/?v=' + c.version;
+  $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
+  if (firstRender) { $('canvasNew').setAttribute('data-show', ''); return; }  // already there when the page loaded
+  showView('canvas');
+  toast('Claude updated the canvas');
+}
+
 function render(s) {
+  renderCanvas(s.canvas);
+  firstRender = false;
   const thread = $('thread');
   const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
   const before = thread.scrollHeight;
