@@ -742,10 +742,10 @@ async function toggleTake() {
     await Promise.all(t.recs.map((r) => r.done)); await t.queue;
     toast('Preparing your demo video…');
     try {
-      const j = await (await fetch('/api/take/stop?id=' + t.id, { method: 'POST' })).json();
-      if (!j.url) throw new Error(j.error || 'failed');
-      const a = document.createElement('a'); a.href = j.url; a.download = ''; document.body.append(a); a.click(); a.remove();
-      toast('Demo saved to your Downloads');
+      const j = await (await fetch('/api/take/stop?id=' + t.id, { method: 'POST', body: JSON.stringify({ duration: (Date.now() - t.started) / 1000 }) })).json();
+      if (!j.id) throw new Error(j.error || 'failed');
+      toast('Your demo is in the conversation');
+      pinToBottom(); poll();
     } catch (e) { alertMsg('The demo video could not be made.', e.message); }
     return;
   }
@@ -869,6 +869,7 @@ const STATUS = {
   processing: ['Processing', ''],
   claimed: ['Claude is on it', 'wait'],
   answered: ['Seen', 'ok'],
+  saved: ['Your demo · not sent to Claude', ''],
   running: ['Running…', 'wait'],
   error: ['Failed', 'err'],
 };
@@ -954,7 +955,7 @@ function renderUser(m, s) {
   if (body.dataset.mode !== want) {
     body.dataset.mode = want;
     body.innerHTML = '';
-    const info = [m.duration ? fmt(m.duration) : '', m.shots ? `${m.shots} screenshot${m.shots === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+    const info = [m.take ? 'Demo video' : '', m.duration ? fmt(m.duration) : '', m.shots ? `${m.shots} screenshot${m.shots === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
     if (m.transcript) {
       const words = m.transcript.map((t) => t.text).join(' ');
       const q = document.createElement('div'); q.className = 'quote';

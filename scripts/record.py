@@ -330,7 +330,7 @@ def new_message(**fields):
     return m
 
 
-PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard",
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard", "take",
           "output", "code")
 RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
@@ -370,7 +370,7 @@ def public_state():
             continue
         p = {k: m[k] for k in PUBLIC if k in m}
         p["thumb"] = bool(m.get("thumb"))
-        p["video"] = m.get("kind") == "video" and (m.get("demo") or m.get("state") in ("ready", "claimed", "answered"))
+        p["video"] = m.get("kind") == "video" and (m.get("demo") or m.get("state") in ("ready", "claimed", "answered", "saved"))
         msgs.append(p)
     c = S["canvas"]
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
@@ -576,8 +576,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send(500, {"error": str(e)})
             t["ready"] = True
-            log(f"Demo take {tid} ready")
-            return self._send(200, {"url": f"/media/take?id={tid}&download=1"})
+            # It lands in the conversation as your own video, state "saved": shown and downloadable,
+            # never delivered to Claude.
+            dur = (json.loads(body or b"{}").get("duration") or 0)
+            with LOCK:
+                m = new_message(kind="video", state="saved", take=True, duration=dur)
+            shutil.move(os.path.join(t["dir"], "recording.mp4"), os.path.join(m["dir"], "recording.mp4"))
+            thumb = os.path.join(m["dir"], "thumb.jpg")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(max(0.0, dur / 2)), "-i", os.path.join(m["dir"], "recording.mp4"),
+                            "-frames:v", "1", "-vf", "scale=640:-2", thumb], capture_output=True)
+            if os.path.exists(thumb):
+                m["thumb"] = thumb
+            log(f"Demo take {tid} added to the conversation as message {m['id']}")
+            return self._send(200, {"id": m["id"]})
         if path == "/api/chunk":
             kind = parse_qs(url.query).get("kind", [""])[0]
             m = self._msg(url.query)
