@@ -222,6 +222,14 @@
   .working { display: none; align-self: flex-start; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px;
              background: var(--panel-2); border: 1px solid var(--ui-border); font-size: 13.5px; color: var(--ui-muted-foreground); max-width: 92%; }
   .working[data-show] { display: flex; animation: rise .28s ease-out; }
+  /* While Claude works, the logo comes alive: the voice bars talk and the capture corners breathe. */
+  .logo-live { width: 26px; height: 26px; flex: none; overflow: visible; }
+  .logo-live .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+                   transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
+  .logo-live .lb { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: talk 0.9s ease-in-out infinite; }
+  .logo-live .b1 { animation-delay: -0.3s; } .logo-live .b2 { animation-delay: 0s; animation-duration: 0.75s; } .logo-live .b3 { animation-delay: -0.55s; animation-duration: 1.05s; }
+  @keyframes talk { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+  @keyframes corners { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.12); opacity: .7; } }
   .dots { display: flex; gap: 4px; flex: none; }
   .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-primary); animation: bob 1.1s infinite ease-in-out; }
   .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
@@ -301,7 +309,7 @@
       <h3>Show, then tell</h3>
       <p>Record a clip. Claude's replies show up here, so you can keep going without leaving the page.</p>
     </div>
-    <div class="working" id="working"><span class="dots"><i></i><i></i><i></i></span><span id="workingText">Claude is working…</span></div>
+    <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Claude is working…</span></div>
   </div>
   <div class="controls dock">
       <ui-button id="btnChange"><button data-variant="ghost" hidden>Change screen</button></ui-button>
@@ -381,6 +389,10 @@ document.addEventListener('click', async (e) => {
   btn._t = setTimeout(() => { btn.innerHTML = COPY_ICON; delete btn.dataset.done; btn.setAttribute('aria-label', 'Copy'); }, 1500);
 });
 function toast(text) {
+  fetch('/api/toast', { method: 'POST', body: JSON.stringify({ text }) })
+    .then((r) => r.json()).then((j) => { if (!j.overlay) pageToast(text); }).catch(() => pageToast(text));
+}
+function pageToast(text) {
   $('toast').textContent = text;
   $('toast').setAttribute('data-show', '');
   clearTimeout(toastTimer);

@@ -548,6 +548,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except OSError:
                     pass
             return self._send(200, {"ok": True})
+        if path == "/api/toast":
+            # Page notices show in the screen's bottom-left corner; the page shows its own if this fails.
+            text = str(json.loads(body or b"{}").get("text") or "").strip()[:120]
+            return self._send(200, {"overlay": bool(text) and status_overlay("toast " + text)})
         if path == "/api/countdown":
             # The page asks for the 3-2-1 across the whole screen; it shows its own if this fails.
             return self._send(200, {"overlay": status_overlay("countdown 3")})
