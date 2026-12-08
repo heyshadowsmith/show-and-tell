@@ -151,6 +151,24 @@
   #btnHands button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   #btnHands .hf-wave { transform-origin: 12px 12px; transition: transform .12s, opacity .12s; opacity: .55; }
   #btnHands button[data-hearing] .hf-wave { transform: scale(1.18); opacity: 1; }
+  /* The message box: a full-width row above the clip buttons. Enter sends; Shift+Enter is a new line. */
+  .controls.dock { flex-wrap: wrap; min-width: 0; }
+  /* ui-button hosts are display: contents, so the inner buttons are the flex items: the wide ones share one row. */
+  .controls.dock :is(#btnStart, #btnStop, #btnDiscard, #btnSetup) [data-slot="button"] { flex: 1 1 0; width: auto; min-width: 0; }
+  .composer { order: -1; flex: 1 0 100%; min-width: 0; display: flex; align-items: flex-end; gap: 8px; min-height: 2.9rem; padding: 6px 6px 6px 14px;
+              border: 1px solid var(--ui-input); border-radius: 12px; background: var(--panel-2); transition: border-color .18s, box-shadow .18s; }
+  .composer[hidden] { display: none; }
+  .composer:focus-within { border-color: var(--ui-primary); box-shadow: 0 0 0 3px var(--ui-ring); }
+  #msgInput { flex: 1; min-width: 0; width: 0; align-self: center; background: none; border: 0; outline: 0; color: inherit; font: inherit;
+              line-height: 1.45; resize: none; padding: 0; max-height: 9em; overflow-y: auto; }
+  #msgInput::placeholder { color: var(--ui-muted-foreground); opacity: .7; }
+  .composer .round { flex: none; width: 2.1rem; height: 2.1rem; border-radius: 8px; border: 0; cursor: pointer; display: grid; place-items: center;
+                     background: var(--ui-muted); color: var(--ui-muted-foreground); transition: background .18s, color .18s, transform .12s; }
+  .composer .round svg { width: 17px; height: 17px; }
+  .composer[data-typing] .round { background: var(--ui-primary); color: var(--ui-primary-foreground); }
+  .composer .round:disabled { cursor: default; opacity: .6; }
+  .composer .round:not(:disabled):active { transform: scale(.92); }
+  .composer .round:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   #btnTake button[aria-pressed="true"] { color: var(--rec); box-shadow: inset 0 0 0 1.5px var(--rec); }
   /* While a demo take runs: a red pill with its timer, in the top bar's empty right side. */
@@ -529,6 +547,13 @@
       <ui-button id="btnHands"><button data-variant="ghost" hidden aria-pressed="false" title="Hands-free (autopilot): clips start by themselves and send when you pause" aria-label="Hands-free">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/><path class="hf-wave" d="M12 8.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="currentColor"/></svg>
         </button></ui-button>
+      <!-- The message box: its own full-width row above the clip buttons. -->
+      <div class="composer" id="composer" hidden>
+        <textarea id="msgInput" rows="1" placeholder="Message Claude…" aria-label="Message Claude"></textarea>
+        <button type="button" class="round" id="btnRound" aria-label="Send" title="Send (Enter)" disabled>
+          <svg class="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </div>
       <ui-button id="btnStart"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
         <span id="startLabel">Record</span></button></ui-button>
@@ -562,12 +587,14 @@ const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric'
 function setStep(n) {
   inner('btnSetup').hidden = n !== 1;
   inner('btnStart').hidden = n !== 2;
+  $('composer').hidden = n === 3;  // type any time you're not recording
   inner('btnStop').hidden = n !== 3;
   inner('btnChange').hidden = n !== 2;
   inner('btnDiscard').hidden = n !== 3;
   inner('btnCam').hidden = n !== 2;
   inner('btnTake').hidden = n !== 2;
-  inner('btnHands').hidden = n !== 2;
+  // While hands-free is recording, its toggle stays so you can turn it off without sending.
+  inner('btnHands').hidden = !(n === 2 || (n === 3 && handsFree));
   document.body.toggleAttribute('data-rec', n === 3);
   setTimeout(() => recFavicon(n === 3));  // after the script has finished loading (favicon setup lives further down)
 }
@@ -829,7 +856,7 @@ async function discard(quiet) {
   busy = false;
   setStep(screenStream ? 2 : 1);
   if (!quiet) toast('Clip discarded');
-  // In hands-free mode a clip is always recording, so the toggle is hidden: Discard is the way out.
+  // Discarding a hands-free clip also turns hands-free off (it would just start another).
   if (!quiet && handsFree) setHandsFree(false);
   poll();
 }
@@ -838,7 +865,8 @@ async function discard(quiet) {
 // spoken and then paused for a moment, and the next one starts straight away. Clips with no
 // speech are quietly thrown away and restarted, so pointing around in silence costs nothing.
 const HF_PAUSE = 1500, HF_MIN_SPEECH = 400, HF_IDLE = 30000;
-let handsFree = false, hfCtx = null, hfAnalyser = null, hfData = null, hfTimer = null, hfFloor = 0.01, hfSpeech = 0, hfLastVoice = 0, hfClip = null;
+var handsFree = false;  // var: setStep reads it before this line runs
+let hfCtx = null, hfAnalyser = null, hfData = null, hfTimer = null, hfFloor = 0.01, hfSpeech = 0, hfLastVoice = 0, hfClip = null;
 const hfBtn = inner('btnHands');
 function setHandsFree(on) {
   if (on && !micStream && screenStream) { toast('Hands-free needs the microphone'); on = false; }
@@ -846,8 +874,11 @@ function setHandsFree(on) {
   hfBtn.setAttribute('aria-pressed', String(on));
   localStorage.setItem('st-hands-free', on ? '1' : '');
   clearInterval(hfTimer); hfTimer = null; hfBtn.removeAttribute('data-hearing');
-  if (!on) {  // turning it off: send what you said, or drop a clip that's only silence
-    if (clip && hfClip === clip) hfSpeech >= HF_MIN_SPEECH ? stop() : discard(true);
+  if (!on) {  // turning it off: send what you said, or quietly drop a clip that's only silence
+    if (clip && hfClip === clip) {
+      if (hfSpeech >= HF_MIN_SPEECH && Date.now() - hfLastVoice < HF_PAUSE * 4) stop();
+      else { discard(true); toast('Hands-free off'); }
+    } else if (clip) inner('btnHands').hidden = true;
     return;
   }
   toast(screenStream ? 'Hands-free on: just talk. A pause sends it' : 'Hands-free is on. Share a screen to start');
@@ -908,8 +939,10 @@ function markdown(src) {
       flush();
       const code = [];
       while (++i < lines.length && !/^```/.test(lines[i])) code.push(lines[i]);
-      // A block that starts with "!" is a command: it gets a run button in place of copy.
-      const run = /^!/.test(code.join('\n').trim());
+      // A block that starts with "!" is a shell command, and "/cost" is a slash command the page
+      // answers itself: both get a run button. Other slash commands keep copy, for the terminal.
+      const body = code.join('\n').trim();
+      const run = /^!/.test(body) || /^\/cost\s*$/.test(body);
       out.push('<div class="codeblock"><pre><code>' + esc(code.join('\n')) + '</code></pre>'
         + (run ? '<button type="button" class="copy run" aria-label="Run command" title="Run command">' + RUN_ICON + '</button>'
                : '<button type="button" class="copy" aria-label="Copy" title="Copy">' + COPY_ICON + '</button>') + '</div>');
@@ -1286,6 +1319,30 @@ async function endConversation() {
 if (new URLSearchParams(location.search).has('auto')) setup(true);
 inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
+// The message box: Enter sends the text, Shift+Enter is a new line.
+const msgInput = $('msgInput'), composer = $('composer');
+function syncComposer() {
+  const has = msgInput.value.trim().length > 0;
+  composer.toggleAttribute('data-typing', has);
+  $('btnRound').disabled = !has;
+  msgInput.style.height = 'auto';
+  msgInput.style.height = msgInput.scrollHeight + 'px';
+}
+async function sendText() {
+  const text = msgInput.value.trim();
+  if (!text) return;
+  msgInput.value = ''; syncComposer();
+  pinToBottom();
+  const r = await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text }) }).catch(() => null);
+  if (!r || !r.ok) { msgInput.value = text; syncComposer(); return toast('Could not send that'); }
+  poll();
+}
+msgInput.addEventListener('input', syncComposer);
+msgInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendText(); }
+  else if (e.key === 'Escape') msgInput.blur();
+});
+$('btnRound').addEventListener('click', sendText);
 inner('btnStop').addEventListener('click', stop);
 inner('btnDiscard').addEventListener('click', discard);
 // Change screen: Chrome reopens with its picker; what you pick becomes the default next time.

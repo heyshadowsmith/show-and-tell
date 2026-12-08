@@ -336,8 +336,38 @@ RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
 
 
+# Slash commands the page answers itself. Only these exact names leave the shell path, so a
+# command that merely starts with "/" (a path such as /bin/ls) still runs as typed.
+SLASH_LOCAL = {"/cost": [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "session_cost.py")]}
+
+
+def run_slash(m):
+    """Play on a `/cost` block: run the page's own script for it and hand the output to Claude."""
+    prompt = os.path.join(m["dir"], "prompt.md")
+    cmd = list(SLASH_LOCAL[m["text"].split()[0]])
+    with LOCK:
+        sid = S.get("claude_session")
+    if sid:
+        cmd += ["--session", sid]  # the session that last listened, not the one that started the page
+    try:
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=60)
+        out, code = p.stdout.decode("utf-8", "replace"), p.returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out, code = str(e), -1
+    with open(prompt, "w") as f:
+        f.write(f"# Slash command run from the chat\n\nThe user pressed play on `{m['text']}`. The page ran it "
+                "itself (from this session's transcript); the output is already in the thread. Don't run it again: "
+                "reply in a line or two only if something needs saying.\n\n"
+                f"Exit code: {code}\n\nOutput:\n\n```\n{out.rstrip()}\n```\n")
+    with LOCK:
+        m.update(output=out, code=code, prompt=prompt, state="ready")
+
+
 def run_command(m):
     """Run a command typed as `!cmd` in the chat, then hand the result to Claude like any other message."""
+    if m["text"].split()[:1] and m["text"].split()[0] in SLASH_LOCAL:
+        return run_slash(m)
     try:
         p = subprocess.run([os.environ.get("SHELL", "/bin/zsh"), "-lc", m["text"]], cwd=os.path.expanduser("~"),
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -725,8 +755,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         # --- from Claude Code
         if path == "/api/claim":
+            sid = str(json.loads(body or b"{}").get("claude_session") or "")
             with LOCK:
                 S["claude_seen"] = time.time()
+                if re.fullmatch(r"[\w-]{8,80}", sid):
+                    S["claude_session"] = sid  # the Claude Code session listening now (for /cost)
                 ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
                 for m in ready:
                     m["state"] = "answered" if m.get("hidden") else "claimed"  # notes need no reply
@@ -1002,7 +1035,9 @@ def wait(args, extra):
     log(f"Waiting for the next message at {url}")
     while True:
         try:
-            got = api(session, "/api/claim", {})
+            # Tell the page which Claude Code session is listening, so /cost prices this one even
+            # when the page outlives the session that started it.
+            got = api(session, "/api/claim", {"claude_session": os.environ.get("CLAUDE_CODE_SESSION_ID", "")})
         except urllib.error.HTTPError as e:
             if e.code == 410:
                 log("The user ended the conversation.")
