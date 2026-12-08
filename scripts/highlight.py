@@ -11,15 +11,15 @@ import os
 import re
 
 THEME_CSS = """
-.hl-k { color: #c4f141; }                       /* keywords: the app's lime */
-.hl-s { color: #f2c48d; }                       /* strings */
-.hl-n { color: #8fd3ff; }                       /* numbers, constants */
-.hl-c { color: #6b717c; font-style: italic; }   /* comments */
-.hl-f { color: #ffffff; font-weight: 600; }     /* function and class names */
-.hl-t { color: #8fd3ff; }                       /* HTML tags */
-.hl-a { color: #b9a6ff; }                       /* attributes, CSS properties */
-.hl-p { color: #e6e8ec; }                       /* punctuation-ish, selectors */
-.hl-o { color: #9aa0aa; }                       /* operators */
+.hl-k { color: #c4f141; font-weight: 600; }  /* keywords: the app's lime, the lead colour */
+.hl-s { color: #ff6ad5; }                    /* strings: hot pink */
+.hl-n { color: #2ee8ff; }                    /* numbers, constants: electric cyan */
+.hl-c { color: #6b717c; font-style: italic; }/* comments stay quiet so the rest can be loud */
+.hl-f { color: #ffb238; font-weight: 600; }  /* function and class names: electric orange */
+.hl-t { color: #2ee8ff; }                    /* HTML tags: cyan */
+.hl-a { color: #b58cff; }                    /* attributes, CSS properties: electric violet */
+.hl-p { color: #f4f6f8; }
+.hl-o { color: #c4f141; opacity: .75; }      /* operators: lime, softer */
 """
 
 KEYWORDS = {

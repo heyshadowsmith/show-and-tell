@@ -116,6 +116,9 @@ python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[{"x": 30, "y"
 python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[]'    # clear
 ```
 
+Use rings sparingly: one or two, only when words aren't enough. Don't ring code
+views; the highlighted lines already show where to look.
+
 A `selector` ring works in Canvas pages that load `/kit.js`: the page scrolls to
 it. An `x`/`y` ring (percent of the
 preview) works anywhere, including over the user's screen or a live app. Say in
