@@ -57,7 +57,7 @@
   h1 .logo { width: 36px; height: 36px; flex: none; }
   .sub { color: var(--ui-muted-foreground); margin: 0 0 20px; max-width: 62ch; }
 
-  .toolbar { display: flex; align-items: center; justify-content: flex-start; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
   .tabs { display: flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--ui-muted); }
   .tabs button { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border: 0; border-radius: 999px;
                  background: transparent; color: var(--ui-muted-foreground); font: 500 14px var(--ui-font-sans); cursor: pointer; }
@@ -111,7 +111,7 @@
   .opts label { cursor: pointer; }
   .opts label:has([disabled]) { cursor: not-allowed; opacity: .6; }
   .controls { display: flex; gap: 10px; align-items: center; }
-  .controls [data-slot="button"] { height: 2.75rem; padding-inline: 1.25rem; font-weight: 600; }
+  .controls [data-slot="button"] { height: 2.5rem; padding-inline: 1.25rem; font-weight: 600; }
   [data-slot="button"] svg { width: 16px; height: 16px; }
   [data-slot="button"][data-variant="ghost"] { border-color: transparent; background: transparent; color: var(--ui-muted-foreground); }
   [data-slot="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--ui-muted); color: var(--ui-foreground); }
@@ -254,6 +254,19 @@
     <button type="button" role="tab" id="tabScreen" aria-selected="true" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Screen</button>
     <button type="button" role="tab" id="tabCanvas" aria-selected="false" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span id="canvasLabel">Canvas</span><i class="new" id="canvasNew"></i></button>
   </div>
+  <div class="controls">
+      <ui-button id="btnChange"><button data-variant="ghost" hidden>Change screen</button></ui-button>
+      <ui-button id="btnDiscard"><button data-variant="ghost" hidden>Discard</button></ui-button>
+      <ui-button id="btnSetup"><button data-variant="solid">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        Share screen</button></ui-button>
+      <ui-button id="btnStart"><button data-variant="solid" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
+        <span id="startLabel">Record a clip</span></button></ui-button>
+      <ui-button id="btnStop"><button data-variant="solid" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+        Send to Claude</button></ui-button>
+  </div>
   </div>
 
   <div class="stage" id="stage">
@@ -273,24 +286,6 @@
     <div class="busy" id="stageBusy" aria-hidden="true"><span class="spark"></span><span id="stageBusyText">Claude is working…</span></div>
   </div>
 
-  <div class="bar">
-    <div class="opts">
-      <label><ui-switch id="optMic" default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch> Microphone</label>
-    </div>
-    <div class="controls">
-      <ui-button id="btnChange"><button data-variant="ghost" hidden>Change screen</button></ui-button>
-      <ui-button id="btnDiscard"><button data-variant="ghost" hidden>Discard</button></ui-button>
-      <ui-button id="btnSetup"><button data-variant="solid">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-        Share screen</button></ui-button>
-      <ui-button id="btnStart"><button data-variant="solid" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
-        <span id="startLabel">Record a clip</span></button></ui-button>
-      <ui-button id="btnStop"><button data-variant="solid" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
-        Send to Claude</button></ui-button>
-    </div>
-  </div>
   <div class="alert" id="alert" role="alert"></div>
  </div>
 </main>
@@ -391,25 +386,10 @@ function toast(text) {
 }
 
 // Remember the Microphone / Computer audio switches between conversations.
-const SETTINGS = { mic: 'optMic' };
-async function loadSettings() {
-  try {
-    const saved = await (await fetch('/settings')).json();
-    await customElements.whenDefined('ui-switch');
-    for (const [key, id] of Object.entries(SETTINGS)) {
-      if (typeof saved[key] === 'boolean' && !$(id).disabled) $(id).checked = saved[key];
-    }
-  } catch (e) { /* keep the defaults */ }
-}
-function saveSettings() {
-  const body = Object.fromEntries(Object.entries(SETTINGS).map(([key, id]) => [key, !!$(id).checked]));
-  fetch('/settings', { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
-}
 
 // ---------------------------------------------------------------- recording
 
 async function setup(auto) {
-  saveSettings();
   alertMsg('');
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({
@@ -420,7 +400,7 @@ async function setup(auto) {
     if (auto !== true) alertMsg('Screen sharing was not started.', e.message);
     return;
   }
-  if ($('optMic').checked) {
+  {  // the microphone is always recorded
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
@@ -433,13 +413,7 @@ async function setup(auto) {
     if (clip) await stop();
     changeScreen();
   });
-  lockSwitches(true);
   setStep(2);
-}
-
-function lockSwitches(locked) {
-  $('optMic').disabled = locked;
-  $('optMic').closest('label').title = locked ? 'Click Change screen to change this' : '';
 }
 
 function stopStreams() {
@@ -452,7 +426,6 @@ function changeScreen() {
   stopStreams();
   $('screen').srcObject = null;
   $('empty').style.display = '';
-  lockSwitches(false);
   setStep(1);
 }
 
@@ -821,7 +794,7 @@ async function endConversation() {
 
 // Opened by record.py as its own Chrome app window (?auto=1): that window picks the screen and
 // allows the mic on its own, so start sharing right away. If Chrome still wants a click, the button stays.
-loadSettings().then(() => { if (new URLSearchParams(location.search).has('auto')) setup(true); });
+if (new URLSearchParams(location.search).has('auto')) setup(true);
 inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
 inner('btnStop').addEventListener('click', stop);

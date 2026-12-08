@@ -23,7 +23,7 @@ After allowing it, the browser has to be restarted.
 settings. The recorder still records the screen without them.
 
 **Transcript is empty.** Check that the right microphone is the system default
-and that the Microphone switch is on.
+and that Chrome is allowed to use it.
 
 **Model download fails.** Pass `--model tiny` to try a smaller model, or
 `--no-transcript` to get screenshots only.
