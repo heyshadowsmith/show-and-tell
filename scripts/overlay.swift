@@ -431,13 +431,14 @@ final class StatusView: NSView {
             lime.withAlphaComponent(0.18).setStroke()
             path.stroke()
             let perimeter = 2 * (edge.width + edge.height)
-            let seg = perimeter * 0.16
-            let phase = CGFloat((t * 900).truncatingRemainder(dividingBy: Double(perimeter)))
+            // Twin comets: two lime lights half a lap apart, chasing each other round the edge.
+            let seg = perimeter * 0.11, half = perimeter / 2
+            let phase = CGFloat((t * 1000).truncatingRemainder(dividingBy: Double(perimeter)))
             for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
                 let p = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
                 p.lineWidth = w
                 p.lineCapStyle = .round
-                p.setLineDash([seg, perimeter - seg], count: 2, phase: -phase)
+                p.setLineDash([seg, half - seg, seg, half - seg], count: 4, phase: -phase)
                 lime.withAlphaComponent(a).setStroke()
                 p.stroke()
             }
