@@ -819,7 +819,18 @@ function endUI() {
   if (clip) endClip();
   changeScreen();
   $('ended').setAttribute('data-show', '');
+  // When Claude restarts the conversation, it comes back on the same address: rejoin it
+  // in this window instead of leaving an ended page behind and opening a new one.
+  const oldPid = serverPid;
+  setInterval(async () => {
+    try {
+      const p = await (await fetch('/api/ping', { cache: 'no-store' })).json();
+      if (p.ok && p.pid !== oldPid) location.reload();
+    } catch (e) { /* not back yet */ }
+  }, 1500);
 }
+let serverPid = null;
+fetch('/api/ping').then((r) => r.json()).then((p) => { serverPid = p.pid; }).catch(() => {});
 
 
 async function endConversation() {

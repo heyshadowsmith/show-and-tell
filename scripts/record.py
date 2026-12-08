@@ -439,11 +439,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/settings":
             return self._send(200, load_settings())
         if path == "/api/ping":
-            return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"]})
+            return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False)})
         if path == "/api/state":
             with LOCK:
                 S["page_seen"] = time.time()
                 S["page_left"] = None
+                S["page_polled"] = True
                 return self._send(200, public_state())
         if path == "/kit.js":
             with open(os.path.join(RECORDER_DIR, "canvas-kit.js"), "rb") as f:
@@ -773,6 +774,18 @@ def wait(args, extra):
         session = start_session(args, extra)
         log(f"Started a conversation at http://localhost:{session['port']}/")
     url = f"http://localhost:{session['port']}/"
+    if new and not args.no_open:
+        # A window left over from the last conversation rejoins this one by itself; give it a moment.
+        for _ in range(8):
+            time.sleep(0.5)
+            try:
+                if api(session, "/api/ping", timeout=2).get("pagePolled"):
+                    new = False
+                    break
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
+                pass
+        else:
+            session["ping"]["pageSeen"] = 0
     if not args.no_open and (new or time.time() - session["ping"].get("pageSeen", 0) > 8):
         open_page(url)  # first run, or the tab was closed
     log(f"Waiting for the next message at {url}")
