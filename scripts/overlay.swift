@@ -425,15 +425,15 @@ final class StatusView: NSView {
 
         if st.busy {
             // An indeterminate loading bar across the very top edge: a faint lime track, and
-            // two lime bars sweeping left to right (a long one, then a quick short one).
+            // two lime bars sweeping left to right (long, slow sweeps that cover much of the width).
             let W = bounds.width, top = bounds.maxY
             lime.withAlphaComponent(0.16).setFill()
             NSRect(x: 0, y: top - 3, width: W, height: 3).fill()
             func smooth(_ x: CGFloat) -> CGFloat { let c = min(max(x, 0), 1); return c * c * (3 - 2 * c) }
-            let p = CGFloat((t / 2.0).truncatingRemainder(dividingBy: 1))
+            let p = CGFloat((t / 3.6).truncatingRemainder(dividingBy: 1))
             var bars: [(CGFloat, CGFloat)] = []
-            if p < 0.62 { let q = p / 0.62; bars.append((1.3 * smooth((q - 0.28) / 0.72), 1.3 * smooth(q))) }
-            if p > 0.5 { let q = (p - 0.5) / 0.5; bars.append((1.2 * smooth((q - 0.15) / 0.85), 1.2 * smooth(q * 1.15))) }
+            if p < 0.7 { let q = p / 0.7; bars.append((1.4 * smooth((q - 0.45) / 0.55), 1.4 * smooth(q * 1.1))) }
+            if p > 0.55 { let q = (p - 0.55) / 0.45; bars.append((1.3 * smooth((q - 0.35) / 0.65), 1.3 * smooth(q * 1.1))) }
             for (a, b) in bars {
                 let x0 = max(0, a * W), x1 = min(W, b * W)
                 guard x1 > x0 else { continue }
