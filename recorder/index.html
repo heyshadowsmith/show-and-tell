@@ -1249,12 +1249,12 @@ async function watchPage() {
     const html = await (await fetch('/', { cache: 'no-store' })).text();
     if (pageHTML === null) pageHTML = html;
     else if (html !== pageHTML) {
-      if (noStyle(html) === noStyle(pageHTML)) {
-        const css = new DOMParser().parseFromString(html, 'text/html').querySelector('style');
-        document.querySelector('style').textContent = css ? css.textContent : '';
-        pageHTML = html;
-        toast('Claude updated the page');
-      } else reloadPending = true;
+      // Styles always apply at once, even when the rest has to wait for a reload (mid-clip or demo).
+      const css = new DOMParser().parseFromString(html, 'text/html').querySelector('style');
+      document.querySelector('style').textContent = css ? css.textContent : '';
+      if (noStyle(html) === noStyle(pageHTML)) toast('Claude updated the page');
+      else reloadPending = true;
+      pageHTML = html;
     }
     if (reloadPending && take && !watchPage.told) { watchPage.told = true; toast('Claude updated the page; it refreshes when your demo stops'); }
     if (reloadPending && !clip && !take && !busy && !ended) {  // never mid-clip or mid-demo
