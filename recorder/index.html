@@ -831,16 +831,22 @@ function endUI() {
   clearTimeout(pollTimer);
   if (clip) endClip();
   changeScreen();
-  $('ended').setAttribute('data-show', '');
-  // When Claude restarts the conversation, it comes back on the same address: rejoin it
-  // in this window instead of leaving an ended page behind and opening a new one.
+  // When Claude restarts the conversation, it comes back on the same address within a few
+  // seconds: rejoin it in this window (and say so with a toast) instead of showing "ended".
+  // Only if nothing comes back does the "conversation ended" screen appear.
   const oldPid = serverPid;
-  setInterval(async () => {
+  const endedAt = Date.now();
+  const watch = setInterval(async () => {
     try {
       const p = await (await fetch('/api/ping', { cache: 'no-store' })).json();
-      if (p.ok && p.pid !== oldPid) location.reload();
+      if (p.ok && p.pid !== oldPid) { sessionStorage.setItem('rejoined', '1'); location.reload(); return; }
     } catch (e) { /* not back yet */ }
-  }, 1500);
+    if (Date.now() - endedAt > 8000) $('ended').setAttribute('data-show', '');
+  }, 1000);
+}
+if (sessionStorage.getItem('rejoined')) {
+  sessionStorage.removeItem('rejoined');
+  setTimeout(() => toast('Claude restarted the session. Earlier clips were cleared.'), 600);
 }
 let serverPid = null;
 fetch('/api/ping').then((r) => r.json()).then((p) => { serverPid = p.pid; }).catch(() => {});

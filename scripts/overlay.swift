@@ -292,10 +292,13 @@ final class DockView: NSView {
         let time = String(format: "%02d:%02d", secs / 60, secs % 60)
         let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
-        if hover == "discard" {
-            NSColor(white: 1, alpha: 0.08).setFill()
-            NSBezierPath(roundedRect: discardRect, xRadius: 6, yRadius: 6).fill()
-        }
+        // Discard gets its own dark background, so it reads over any app behind it.
+        NSColor(white: hover == "discard" ? 0.2 : 0.1, alpha: 0.94).setFill()
+        let dbg = NSBezierPath(roundedRect: discardRect, xRadius: 6, yRadius: 6)
+        dbg.fill()
+        NSColor(white: 1, alpha: 0.14).setStroke()
+        dbg.lineWidth = 1
+        dbg.stroke()
         let dl = "Discard" as NSString
         let dAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: hover == "discard" ? NSColor.white : mutedText]
         let ds = dl.size(withAttributes: dAttrs)
@@ -334,15 +337,20 @@ final class DockView: NSView {
         if sendRect.contains(p) { Ctl.shared.hotkey(2) }
         else if discardRect.contains(p) { emit(["type": "discard"]) }
     }
-    override func mouseMoved(with e: NSEvent) {
+    // The panel never becomes active, so cursor rects don't apply: set the hand cursor ourselves.
+    func track(_ e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         let h: String? = sendRect.contains(p) ? "send" : discardRect.contains(p) ? "discard" : nil
+        (h == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
         if h != hover { hover = h; needsDisplay = true }
     }
-    override func mouseExited(with e: NSEvent) { hover = nil; needsDisplay = true }
+    override func mouseMoved(with e: NSEvent) { track(e) }
+    override func mouseEntered(with e: NSEvent) { track(e) }
+    override func cursorUpdate(with e: NSEvent) { track(e) }
+    override func mouseExited(with e: NSEvent) { hover = nil; NSCursor.arrow.set(); needsDisplay = true }
     override func updateTrackingAreas() {
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
     }
 }
 
