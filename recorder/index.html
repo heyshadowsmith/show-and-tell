@@ -899,7 +899,7 @@ function renderCanvas(c) {
   canvasVersion = c.version;
   // Pages Claude wrote run sandboxed with no access to this page's API. A URL (the user's own
   // app) is another origin anyway, so it keeps its own storage and cookies.
-  $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups');
+  $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups allow-popups-to-escape-sandbox');  // links open as normal tabs
   const frame = $('canvas'), next = c.url || '/canvas/?v=' + c.version;
   if (frame.getAttribute('src') && !firstRender) {  // cross-fade: out, swap, back in once it has loaded
     frame.setAttribute('data-swapping', '');
