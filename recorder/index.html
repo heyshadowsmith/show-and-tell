@@ -85,6 +85,23 @@
   .stage #canvasEmpty { display: none; }
   .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
   .stage[data-shared] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
+  /* Behind the empty Canvas: a faint dot grid that drifts a little with the mouse, and lights up
+     lime in a soft circle around the pointer. --fx/--fy is the pointer, --px/--py the drift. */
+  .field { position: absolute; inset: 0; display: none; pointer-events: none; overflow: hidden;
+           --fx: 50%; --fy: 45%; --px: 0px; --py: 0px; --lit: 0; }
+  .stage[data-shared] iframe#canvas:not([src]) ~ .field { display: block; }
+  .field::before, .field::after { content: ""; position: absolute; inset: -40px;
+           background-image: radial-gradient(circle, var(--dot) 1.1px, transparent 1.6px);
+           background-size: 26px 26px; background-position: calc(13px + var(--px)) calc(13px + var(--py)); }
+  .field::before { --dot: rgba(255, 255, 255, .07);
+           -webkit-mask: radial-gradient(ellipse 75% 70% at 50% 50%, #000 30%, transparent 100%);
+                   mask: radial-gradient(ellipse 75% 70% at 50% 50%, #000 30%, transparent 100%); }
+  .field::after { --dot: rgba(196, 241, 65, .75); opacity: var(--lit); transition: opacity .5s var(--ease-out);
+           -webkit-mask: radial-gradient(circle 220px at calc(var(--fx) + 40px) calc(var(--fy) + 40px), #000, transparent 100%);
+                   mask: radial-gradient(circle 220px at calc(var(--fx) + 40px) calc(var(--fy) + 40px), #000, transparent 100%); }
+  .field i { position: absolute; width: 520px; height: 520px; left: var(--fx); top: var(--fy); translate: -50% -50%;
+           border-radius: 50%; background: radial-gradient(closest-side, rgba(196, 241, 65, .07), transparent);
+           opacity: var(--lit); transition: opacity .5s var(--ease-out); }
   /* Claude pointing back: rings drawn over the stage (x/y marks). Canvas elements get theirs from kit.js. */
   .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
   .marks:empty { display: none; }  /* so "what's under the pointer" sees the Canvas, not this layer */
@@ -397,6 +414,7 @@
     </div>
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
+    <div class="field" id="field" aria-hidden="true"><i></i></div>
     <div class="empty canvas-empty" id="canvasEmpty">
       <svg class="canvas-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><g class="spk" transform="translate(3.4 4.6) scale(.95)"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path class="spk2" d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></g></svg>
       <h2 class="cta">What should Claude show you?</h2>
@@ -1149,6 +1167,34 @@ async function watchPage() {
 })();
 watchPage();
 poll();
+
+// The empty Canvas's dot field follows the mouse: the dots near the pointer light up lime and
+// the grid drifts a few pixels the other way. Eased each frame so it glides, never jumps.
+(() => {
+  const stage = $('stage'), field = $('field');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let tx = 0, ty = 0, x = 0, y = 0, w = 1, h = 1, raf = 0;
+  const tick = () => {
+    x += (tx - x) * 0.14; y += (ty - y) * 0.14;
+    field.style.setProperty('--fx', x + 'px'); field.style.setProperty('--fy', y + 'px');
+    if (!still.matches) {
+      field.style.setProperty('--px', (-(x / w - 0.5) * 18).toFixed(1) + 'px');
+      field.style.setProperty('--py', (-(y / h - 0.5) * 18).toFixed(1) + 'px');
+    }
+    raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.3 ? requestAnimationFrame(tick) : 0;
+  };
+  stage.addEventListener('pointermove', (e) => {
+    if (field.offsetParent === null) return;  // hidden: something is on the Canvas
+    const r = stage.getBoundingClientRect();
+    w = r.width; h = r.height; tx = e.clientX - r.left; ty = e.clientY - r.top;
+    if (!field.style.getPropertyValue('--lit') || field.style.getPropertyValue('--lit') === '0') {
+      if (!raf) { x = tx; y = ty; }
+      field.style.setProperty('--lit', '1');
+    }
+    if (!raf) raf = requestAnimationFrame(tick);
+  });
+  stage.addEventListener('pointerleave', () => field.style.setProperty('--lit', '0'));
+})();
 </script>
 </body>
 </html>
