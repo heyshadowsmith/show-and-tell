@@ -74,6 +74,7 @@
   .stage[data-shared] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
   /* Claude pointing back: rings drawn over the stage (x/y marks). Canvas elements get theirs from kit.js. */
   .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+  .marks:empty { display: none; }  /* so "what's under the pointer" sees the Canvas, not this layer */
   .pmark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
           box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-in .35s ease-out, ring-pulse 1.6s ease-in-out .35s infinite; }
   .pmark b { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; white-space: nowrap; background: var(--ui-primary);
