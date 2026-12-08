@@ -15,7 +15,7 @@
 import Cocoa
 import Carbon.HIToolbox
 
-let lime = NSColor(srgbRed: 0xff / 255.0, green: 0x5f / 255.0, blue: 0xa2 / 255.0, alpha: 1)  // theme lead: hot pink (name kept)
+let lime = NSColor(srgbRed: 0xc4 / 255.0, green: 0xf1 / 255.0, blue: 0x41 / 255.0, alpha: 1)
 let recRed = NSColor(srgbRed: 0xe5 / 255.0, green: 0x48 / 255.0, blue: 0x4d / 255.0, alpha: 1)
 
 func emit(_ fields: [String: Any]) {
