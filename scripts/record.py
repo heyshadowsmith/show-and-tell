@@ -653,13 +653,14 @@ def open_page(url):
 
 def wait(args, extra):
     session = live_session()
-    if not session:
+    new = not session
+    if new:
         if not shutil.which("ffmpeg"):
             sys.exit("ffmpeg not found. Install it with: brew install ffmpeg")
         session = start_session(args, extra)
         log(f"Started a conversation at http://localhost:{session['port']}/")
     url = f"http://localhost:{session['port']}/"
-    if not args.no_open and time.time() - session["ping"].get("pageSeen", 0) > 8:
+    if not args.no_open and (new or time.time() - session["ping"].get("pageSeen", 0) > 8):
         open_page(url)  # first run, or the tab was closed
     log(f"Waiting for the next message at {url}")
     while True:
