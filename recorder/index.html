@@ -425,6 +425,15 @@
   /* The welcome note settles in once. */
   .welcome { animation: fade-up .5s var(--ease-out) .1s both; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  /* Preview / Code: when the page on the Canvas has its source next to it (source.html), a small
+     switch in the Canvas's top right flips between the rendered page and its highlighted code. */
+  .canvas-tabs { position: absolute; top: 14px; right: 18px; z-index: 5; display: none; padding: 3px; gap: 2px;
+                 border-radius: 999px; background: rgba(11,13,18,.82); border: 1px solid var(--ui-border); backdrop-filter: blur(8px); }
+  .stage[data-has-source] .canvas-tabs { display: inline-flex; }
+  .canvas-tabs button { border: 0; background: none; color: var(--ui-muted-foreground); font: 600 12.5px var(--ui-font-sans);
+                        padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
+  .canvas-tabs button:hover { color: var(--ui-foreground); }
+  .canvas-tabs button[aria-selected="true"] { background: var(--ui-primary); color: var(--ui-primary-foreground); }
 </style>
 </head>
 <body>
@@ -441,6 +450,7 @@
     </div>
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
+    <div class="canvas-tabs" id="canvasTabs" role="tablist" aria-label="Canvas view"><button type="button" role="tab" data-tab="preview" aria-selected="true">Preview</button><button type="button" role="tab" data-tab="code" aria-selected="false">Code</button></div>
     <div class="maker canvas-maker">Made by <a href="https://shadowsmith.com" target="_blank" rel="noopener">Shadow Smith</a> with only his spacebar and voice.</div>
     <div class="field" id="field" aria-hidden="true"><canvas></canvas></div>
     <div class="empty canvas-empty" id="canvasEmpty">
@@ -1035,6 +1045,7 @@ function renderCanvas(c) {
     setTimeout(() => frame.removeAttribute('data-swapping'), 2500);  // never stay hidden
   } else frame.src = next;
   frame.title = c.title || 'Canvas';  // the page itself shows its title; this is for screen readers
+  checkSource();  // offer Preview / Code when the page has its source beside it
   if (firstRender) return;  // already there when the page loaded
 }
 
@@ -1325,6 +1336,21 @@ poll();
   stage.addEventListener('pointerleave', () => { want = 0; kick(); });
   new ResizeObserver(() => { if (field.offsetParent !== null) draw(); }).observe(field);
 })();
+
+// Preview / Code for the Canvas: shown when the Canvas page has a source.html beside it.
+let canvasTab = 'preview';
+async function checkSource() {
+  const stage = $('stage'), frame = $('canvas');
+  stage.removeAttribute('data-has-source'); canvasTab = 'preview'; paintTabs();
+  if (!canvasNow || canvasNow.url) return;
+  try { if ((await fetch('/canvas/source.html', { method: 'HEAD', cache: 'no-store' })).ok) stage.setAttribute('data-has-source', ''); } catch (e) {}
+}
+function paintTabs() { document.querySelectorAll('#canvasTabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === canvasTab))); }
+document.getElementById('canvasTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.dataset.tab === canvasTab) return;
+  canvasTab = b.dataset.tab; paintTabs();
+  $('canvas').src = canvasTab === 'code' ? '/canvas/source.html?v=' + canvasVersion : '/canvas/?v=' + canvasVersion;
+});
 </script>
 </body>
 </html>
