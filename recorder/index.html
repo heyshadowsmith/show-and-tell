@@ -322,6 +322,30 @@
   .canvas-mark .spk path { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: twinkle 2.4s ease-in-out infinite; }
   .canvas-mark .spk .spk2 { animation-delay: -1.2s; }
   @keyframes twinkle { 50% { transform: scale(.88); opacity: .8; } }
+  /* Empty Canvas: an invitation, not a blank. */
+  .stage #canvasEmpty { gap: 14px; max-width: 620px; }
+  .stage #canvasEmpty .canvas-mark { width: 64px; height: 64px; }
+  .cta { margin: 6px 0 0; font: 500 40px/1.05 var(--ui-font-display); color: var(--ui-foreground); letter-spacing: .01em; }
+  .cta-sub { margin: 0; font-size: 15.5px; line-height: 1.55; color: var(--ui-muted-foreground); max-width: 52ch; }
+  .cta-sub b { color: var(--ui-foreground); font-weight: 600; }
+  .tries { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; }
+  .tries-label { width: 100%; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #6b717c; }
+  .tries button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--panel-2); color: var(--ui-foreground);
+                  font: 500 13.5px var(--ui-font-sans); cursor: pointer; transition: border-color .18s, color .18s, background-color .18s; }
+  .tries button:hover { border-color: var(--ui-primary); color: var(--ui-primary); }
+  .stage #canvasEmpty > * { animation: fade-up .5s var(--ease-out) both; }
+  .stage #canvasEmpty > :nth-child(2) { animation-delay: .06s; } .stage #canvasEmpty > :nth-child(3) { animation-delay: .12s; }
+  .stage #canvasEmpty > :nth-child(4) { animation-delay: .18s; }
+  /* Empty chat: three steps to the first message. */
+  .how { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; text-align: left; width: min(100%, 280px); }
+  .how li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--ui-border); }
+  .how li > span { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 12.5px var(--ui-font-sans);
+                   background: var(--ui-primary); color: var(--ui-primary-foreground); }
+  .how b { color: var(--ui-foreground); font-weight: 600; }
+  .how div { font-size: 14px; color: var(--ui-foreground); display: grid; gap: 2px; }
+  .how small { color: var(--ui-muted-foreground); font-size: 12.5px; }
+  .how li { animation: fade-up .45s var(--ease-out) both; }
+  .how li:nth-child(2) { animation-delay: .08s; } .how li:nth-child(3) { animation-delay: .16s; }
   /* The welcome note settles in once. */
   .welcome { animation: fade-up .5s var(--ease-out) .1s both; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -343,7 +367,14 @@
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
     <div class="empty canvas-empty" id="canvasEmpty">
       <svg class="canvas-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><g class="spk" transform="translate(3.4 4.6) scale(.95)"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path class="spk2" d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></g></svg>
-      <div>Nothing here yet. When Claude makes something for you to look at, like options or a mockup, it shows up here.</div>
+      <h2 class="cta">Show me something.</h2>
+      <p class="cta-sub">Press <kbd>⌥</kbd><kbd>R</kbd> or <b>Record a clip</b>, point at anything on your screen, and say what you want. What Claude makes for you lands right here.</p>
+      <div class="tries" aria-label="Try one">
+        <span class="tries-label">Or try one</span>
+        <button type="button" data-try="Show me three directions for a landing page hero, side by side, so I can pick one.">Three hero designs to pick from</button>
+        <button type="button" data-try="Make a plan for adding dark mode to my app, as cards I can start or skip.">A plan I can start or skip</button>
+        <button type="button" data-try="Build a tiny pomodoro timer and run it here so I can play with it.">A tiny app, running live</button>
+      </div>
     </div>
     <div class="toast" id="toast" role="status"></div>
     <div class="marks" id="marks"></div>
@@ -365,8 +396,12 @@
   <div class="thread" id="thread" aria-live="polite">
     <div class="welcome" id="welcome">
       <svg class="welcome-logo" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></svg>
-      <h3>Show, then tell</h3>
-      <p>Record a clip. Claude's replies show up here, so you can keep going without leaving the page.</p>
+      <h3>Your conversation lands here</h3>
+      <ol class="how">
+        <li><span>1</span><div><b>Record</b> a clip<small><kbd>⌥</kbd><kbd>R</kbd> from any app</small></div></li>
+        <li><span>2</span><div><b>Point</b> and talk<small>"make <i>this</i> bigger"</small></div></li>
+        <li><span>3</span><div><b>Send</b>, and Claude replies<small>and shows you on the Canvas</small></div></li>
+      </ol>
     </div>
     <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Claude is working…</span></div>
   </div>
@@ -896,6 +931,15 @@ $('btnClear').addEventListener('click', async () => {
   const r = await fetch('/api/clear', { method: 'POST' }).catch(() => null);
   if (r && r.ok) { toast('Cleared. Fresh start.'); await poll(); } else toast('Could not clear');
   $('thread').removeAttribute('data-clearing');
+});
+
+// "Or try one": a starter request from the empty Canvas goes straight to Claude.
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-try]');
+  if (!b) return;
+  b.disabled = true;
+  await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: b.dataset.try }) }).catch(() => {});
+  poll();
 });
 
 function render(s) {
