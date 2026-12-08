@@ -191,6 +191,7 @@
   .sw-t span { font-size: 12px; color: var(--ui-muted-foreground); }
   .sw-del { opacity: 0; border: 0; background: none; color: var(--ui-muted-foreground); cursor: pointer; font-size: 16px; padding: 2px 6px; border-radius: 6px; }
   .sw-item:hover .sw-del, .sw-item[aria-selected="true"] .sw-del { opacity: 1; } .sw-del:hover { color: var(--rec); background: rgb(255 255 255 / .06); }
+  .sw-del[data-confirm] { opacity: 1; color: #fff; background: var(--rec); font-size: 12px; font-weight: 600; }
   .sw-empty { padding: 26px 16px; text-align: center; color: var(--ui-muted-foreground); }
   .sw-foot { display: flex; gap: 14px; padding: 9px 14px; border-top: 1px solid var(--ui-border); font-size: 12px; color: var(--ui-muted-foreground); }
   .sw-foot kbd { font: 600 11px var(--ui-font-mono); border: 1px solid var(--ui-border); border-radius: 4px; padding: 0 4px; margin-right: 3px; }
@@ -488,7 +489,7 @@
 <div class="switcher" id="switcher" role="dialog" aria-label="Open a saved thing"><div class="sw-panel">
   <div class="sw-top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="swFilter" placeholder="Open a saved thing…" autocomplete="off" spellcheck="false"></div>
   <ul class="sw-list" id="swList"></ul>
-  <div class="sw-foot"><span><kbd>↑</kbd><kbd>↓</kbd>choose</span><span><kbd>↵</kbd>open</span><span><kbd>⌫</kbd>remove</span><span><kbd>esc</kbd>close</span><span style="margin-left:auto">☆ Save keeps what's on the Canvas</span></div>
+  <div class="sw-foot"><span><kbd>↑</kbd><kbd>↓</kbd>choose</span><span><kbd>↵</kbd>open</span><span>× twice to remove</span><span><kbd>esc</kbd>close</span><span style="margin-left:auto">☆ Save keeps what's on the Canvas</span></div>
 </div></div>
  <div class="wrap">
   <div class="head">
@@ -1371,7 +1372,13 @@ function swRender() {
     : `<li class="sw-empty">${swItems.length ? 'Nothing matches.' : 'Nothing saved yet. Press ☆ Save while something is on the Canvas.'}</li>`;
   $('swList').querySelectorAll('.sw-item').forEach((li, i) => {
     li.onmouseenter = () => { swSel = i; $('swList').querySelectorAll('.sw-item').forEach((x, k) => x.setAttribute('aria-selected', k === i)); };
-    li.onclick = (e) => e.target.closest('.sw-del') ? swDelete(li.dataset.id) : swOpen(li.dataset.id);
+    li.onclick = (e) => {
+      const del = e.target.closest('.sw-del');
+      if (!del) return swOpen(li.dataset.id);
+      // Removing needs a second click, so a stray click can't lose something you saved.
+      if (del.dataset.confirm !== undefined) return swDelete(li.dataset.id);
+      del.dataset.confirm = ''; del.textContent = 'Remove?'; setTimeout(() => { delete del.dataset.confirm; del.textContent = '×'; }, 2500);
+    };
   });
   return list;
 }
@@ -1400,7 +1407,6 @@ $('swFilter').addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); swSel = Math.max(0, swSel - 1); swRender(); }
   else if (e.key === 'Enter') { e.preventDefault(); if (list[swSel]) swOpen(list[swSel].id); }
   else if (e.key === 'Escape') { e.preventDefault(); closeSwitcher(); }
-  else if ((e.key === 'Backspace' || e.key === 'Delete') && !$('swFilter').value && list[swSel]) { e.preventDefault(); swDelete(list[swSel].id); }
 });
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); $('switcher').hasAttribute('data-open') ? closeSwitcher() : openSwitcher(); }
