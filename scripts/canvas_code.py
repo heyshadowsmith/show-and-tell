@@ -15,6 +15,9 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from highlight import THEME_CSS, highlight_lines  # noqa: E402
+
 CSS = """
 :root { --bg:#0b0d12; --card:#11141a; --line:#262a33; --mut:#8b919c; --lime:#c4f141; }
 * { box-sizing: border-box; }
@@ -46,7 +49,8 @@ def parse_mark(text):
 
 
 def render(path, lines, marks, context, title):
-    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}</style>",
+    hl = highlight_lines(lines, path)
+    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}{THEME_CSS}</style>",
            "<script src='/kit.js'></script>",
            f"<h1>{html.escape(title)}</h1><p class='sub'>{html.escape(path)}</p>"]
     for i, (a, b, label) in enumerate(marks, 1):
@@ -58,7 +62,7 @@ def render(path, lines, marks, context, title):
             out.append("<tr class='gap'><td colspan='2'>⋯</td></tr>")
         for n in range(lo, hi + 1):
             cls = " class='hl'" if a <= n <= b else ""
-            out.append(f"<tr{cls} id='L{n}'><td class='ln'>{n}</td><td class='c'>{html.escape(lines[n - 1]) or ' '}</td></tr>")
+            out.append(f"<tr{cls} id='L{n}'><td class='ln'>{n}</td><td class='c'>{hl[n - 1] or ' '}</td></tr>")
         if hi < len(lines):
             out.append("<tr class='gap'><td colspan='2'>⋯</td></tr>")
         out.append("</table></section>")

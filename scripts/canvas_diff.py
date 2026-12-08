@@ -16,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from highlight import THEME_CSS, highlight_line_guess  # noqa: E402
+
 HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)")
 
 CSS = """
@@ -84,7 +87,7 @@ def parse(diff):
 def render(files, title):
     adds = sum(f["add"] for f in files)
     dels = sum(f["del"] for f in files)
-    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}</style>",
+    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}{THEME_CSS}</style>",
            f"<h1>{html.escape(title)}</h1>",
            f"<p class='sum'>{len(files)} file{'s' if len(files) != 1 else ''} · "
            f"<b class='a'>+{adds}</b> <b class='d'>−{dels}</b></p>"]
@@ -97,7 +100,7 @@ def render(files, title):
                    f"<span class='st'><span class='a'>+{f['add']}</span> <span class='d'>−{f['del']}</span></span></div>"
                    "<table><colgroup><col style='width:56px'><col style='width:56px'><col style='width:22px'><col></colgroup>")
         for kind, o, n, text in f["rows"]:
-            t = html.escape(text) or " "
+            t = (html.escape(text) if kind == "hunk" else highlight_line_guess(text, f["path"])) or " "
             if kind == "hunk":
                 out.append(f"<tr class='hunk'><td colspan='4'>{t}</td></tr>")
             else:
