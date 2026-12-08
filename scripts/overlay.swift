@@ -424,34 +424,21 @@ final class StatusView: NSView {
         let st = StatusCtl.shared, t = Date().timeIntervalSince1970
 
         if st.busy {
-            // The logo's four capture corners in the screen's four corners. One at a time lights
-            // up, going clockwise (round the clock); the others rest faint.
-            let b = bounds.insetBy(dx: 9, dy: 9), arm = min(110, b.width * 0.07), r: CGFloat = 16
-            func lit(_ k: Int) -> CGFloat {  // corner k's brightness: on for a beat, then fades
-                let u = CGFloat(((t - Double(k) * 0.6).truncatingRemainder(dividingBy: 2.4) + 2.4)
-                    .truncatingRemainder(dividingBy: 2.4) / 2.4)
-                let on: CGFloat = u < 0.06 ? u / 0.06 : u < 0.3 ? 1 : u < 0.5 ? 1 - (u - 0.3) / 0.2 : 0
-                return 0.22 + 0.78 * on
-            }
-            let corners: [(NSPoint, NSPoint, NSPoint)] = [  // arm end, bend, other arm end
-                (NSPoint(x: b.minX, y: b.maxY - arm), NSPoint(x: b.minX, y: b.maxY), NSPoint(x: b.minX + arm, y: b.maxY)),
-                (NSPoint(x: b.maxX - arm, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY - arm)),
-                (NSPoint(x: b.maxX, y: b.minY + arm), NSPoint(x: b.maxX, y: b.minY), NSPoint(x: b.maxX - arm, y: b.minY)),
-                (NSPoint(x: b.minX + arm, y: b.minY), NSPoint(x: b.minX, y: b.minY), NSPoint(x: b.minX, y: b.minY + arm)),
-            ]
-            for (w, glow) in [(CGFloat(16), true), (CGFloat(5.5), false)] {
-                for (k, (p0, bend, p1)) in corners.enumerated() {
-                    let a = lit(k)
-                    lime.withAlphaComponent(glow ? 0.18 * a * a : a).setStroke()
-                    let path = NSBezierPath()
-                    path.move(to: p0)
-                    path.appendArc(from: bend, to: p1, radius: r)
-                    path.line(to: p1)
-                    path.lineWidth = w
-                    path.lineCapStyle = .round
-                    path.lineJoinStyle = .round
-                    path.stroke()
-                }
+            // One lime comet running round the screen edge, over a faint glow of the whole edge.
+            let edge = bounds.insetBy(dx: 3, dy: 3)
+            let track = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
+            track.lineWidth = 5
+            lime.withAlphaComponent(0.18).setStroke()
+            track.stroke()
+            let perimeter = 2 * (edge.width + edge.height), seg = perimeter * 0.16
+            let phase = CGFloat((t * 900).truncatingRemainder(dividingBy: Double(perimeter)))
+            for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
+                let p = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
+                p.lineWidth = w
+                p.lineCapStyle = .round
+                p.setLineDash([seg, perimeter - seg], count: 2, phase: -phase)
+                lime.withAlphaComponent(a).setStroke()
+                p.stroke()
             }
             if !st.text.isEmpty {
                 let label = st.text as NSString
