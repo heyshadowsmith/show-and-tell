@@ -74,7 +74,7 @@
   .stage iframe#canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--panel); display: none; }
   .stage #canvasEmpty { display: none; }
   .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
-  .stage[data-view="canvas"] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
+  .stage[data-shared] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
   /* Claude pointing back: rings drawn over the stage (x/y marks). Canvas elements get theirs from kit.js. */
   .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
   .pmark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
@@ -99,13 +99,20 @@
   .stage[data-busy]::after { opacity: 1; animation: sweep 2.4s linear infinite; }
   @property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
   @keyframes sweep { to { --sweep: 360deg; } }
-  .stage[data-view="canvas"] video#screen, .stage[data-view="canvas"] #empty { visibility: hidden; }
+  .stage[data-shared] #empty { display: none !important; }
 
   .stage[data-fit] { flex: none; align-self: center; }
   .stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--panel); border-radius: 10px; overflow: hidden;
            border: 1px solid var(--ui-border); display: grid; place-items: center; transition: border-color .2s, box-shadow .2s; }
   .stage[data-rec] { border-color: var(--rec); box-shadow: 0 0 0 3px color-mix(in oklab, var(--rec) 25%, transparent); }
-  .stage video#screen { width: 100%; height: 100%; object-fit: contain; }
+  /* Canvas is the main view. The shared screen is a small live thumbnail in the corner;
+     click it to see it big, click again to tuck it back. */
+  .stage video#screen { position: absolute; right: 14px; bottom: 14px; width: 220px; z-index: 3; display: none; object-fit: contain;
+                        border-radius: 10px; border: 1px solid var(--ui-border); background: #000; cursor: zoom-in;
+                        box-shadow: 0 10px 30px oklch(0 0 0 / .55); transition: width .2s; }
+  .stage[data-shared] video#screen { display: block; }
+  .stage[data-shared][data-pip-big] video#screen { inset: 14px; width: auto; height: calc(100% - 28px); cursor: zoom-out; }
+  .canvas-title { font-size: 13.5px; font-weight: 600; color: var(--ui-muted-foreground); letter-spacing: .02em; }
   .stage .empty { color: var(--ui-muted-foreground); text-align: center; padding: 24px; position: absolute; display: grid; gap: 12px; justify-items: center; }
   .stage .empty svg { width: 44px; height: 44px; opacity: .8; }
   .badge { position: absolute; left: 16px; top: 16px; background: oklch(0 0 0 / .6); color: #fff; backdrop-filter: blur(6px);
@@ -255,13 +262,10 @@
   <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
 
   <div class="toolbar">
-  <div class="tabs" role="tablist" aria-label="View">
-    <button type="button" role="tab" id="tabScreen" aria-selected="true" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Screen</button>
-    <button type="button" role="tab" id="tabCanvas" aria-selected="false" aria-controls="stage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span id="canvasLabel">Canvas</span><i class="new" id="canvasNew"></i></button>
-  </div>
+  <span class="canvas-title"><span id="canvasLabel">Canvas</span></span>
   </div>
 
-  <div class="stage" id="stage">
+  <div class="stage" id="stage" data-view="canvas">
     <div class="empty" id="empty">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
       <div>Click <b>Share screen</b> once. It stays shared for the whole conversation.</div>
@@ -407,6 +411,7 @@ async function setup(auto) {
   }
   $('screen').srcObject = screenStream;
   $('empty').style.display = 'none';
+  $('stage').setAttribute('data-shared', '');
   screenStream.getVideoTracks()[0].addEventListener('ended', async () => {
     if (clip) await stop();
     changeScreen();
@@ -420,24 +425,10 @@ function stopStreams() {
 }
 
 // Back to step 1: stop sharing so the switches can be changed and a screen picked again.
-// Size the stage to the shared screen's shape, as big as fits, so there are no black bars.
+// The stage used to take the shared screen's shape; now the Canvas fills it, so just clear that.
 function fitStage() {
-  const v = $('screen'), st = $('stage');
-  if (!v.srcObject || !v.videoWidth || matchMedia('(max-width: 1100px)').matches) {
-    st.style.removeProperty('width'); st.style.removeProperty('height'); st.removeAttribute('data-fit');
-    return;
-  }
-  st.setAttribute('data-fit', '');
-  const ar = v.videoWidth / v.videoHeight;
-  let below = 0;
-  for (let el = st.nextElementSibling; el; el = el.nextElementSibling) {
-    const cs = getComputedStyle(el);
-    if (cs.display !== 'none') below += el.offsetHeight + parseFloat(cs.marginTop) + parseFloat(cs.marginBottom);
-  }
-  const room = st.parentElement.getBoundingClientRect().bottom - st.getBoundingClientRect().top - below - 2;
-  const w = Math.min(st.parentElement.clientWidth, room * ar);
-  st.style.width = w + 'px';
-  st.style.height = w / ar + 'px';
+  const st = $('stage');
+  st.style.removeProperty('width'); st.style.removeProperty('height'); st.removeAttribute('data-fit');
 }
 $('screen').addEventListener('loadedmetadata', fitStage);
 $('screen').addEventListener('resize', fitStage);
@@ -446,6 +437,7 @@ addEventListener('resize', fitStage);
 function changeScreen() {
   stopStreams();
   $('screen').srcObject = null;
+  $('stage').removeAttribute('data-shared'); $('stage').removeAttribute('data-pip-big');
   fitStage();
   $('empty').style.display = '';
   setStep(1);
@@ -711,14 +703,8 @@ addEventListener('message', async (e) => {
   await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: `${where}: ${text}` }) }).catch(() => {});
   poll();
 });
-function showView(view) {
-  $('stage').dataset.view = view;
-  $('tabScreen').setAttribute('aria-selected', view === 'screen');
-  $('tabCanvas').setAttribute('aria-selected', view === 'canvas');
-  if (view === 'canvas') $('canvasNew').removeAttribute('data-show');
-}
-$('tabScreen').addEventListener('click', () => showView('screen'));
-$('tabCanvas').addEventListener('click', () => showView('canvas'));
+function showView() { $('stage').removeAttribute('data-pip-big'); }  // bring the Canvas forward
+$('screen').addEventListener('click', () => $('stage').toggleAttribute('data-pip-big'));
 function renderCanvas(c) {
   if (!c || c.version === canvasVersion) return;
   canvasNow = c;
@@ -728,7 +714,7 @@ function renderCanvas(c) {
   $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups');
   $('canvas').src = c.url || '/canvas/?v=' + c.version;
   $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
-  if (firstRender) { $('canvasNew').setAttribute('data-show', ''); return; }  // already there when the page loaded
+  if (firstRender) return;  // already there when the page loaded
   showView('canvas');
   toast('Claude updated the canvas');
 }

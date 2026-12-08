@@ -83,7 +83,7 @@ page's **Canvas** tab, next to their screen, instead of opening a new browser ta
 python3 ~/.claude/skills/show-and-tell/scripts/record.py --canvas /path/to/options.html --title "Logo options"
 ```
 
-The page switches to the Canvas tab. Files next to the HTML (images, SVGs, CSS)
+The Canvas is the main view of the page (the shared screen is a thumbnail in the corner). Files next to the HTML (images, SVGs, CSS)
 load with relative paths. Show again with the same or a new file to update it.
 
 What to put there (the user is a software engineer and asked for these):
