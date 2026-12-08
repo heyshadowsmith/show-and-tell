@@ -505,8 +505,21 @@ async function start() {
   tick = setInterval(() => { $('timer').textContent = fmt((Date.now() - startedAt) / 1000); }, 250);
   setStep(3);
   busy = false;
+  if (overlay) reportDock();
   poll();
 }
+
+// Tell the overlay where Discard and Send are on screen, so its floating copies (which
+// stay put when you switch apps) sit exactly on top of these.
+function reportDock() {
+  if (!clip) return;
+  const top = screenY + (outerHeight - innerHeight);
+  const rect = (b) => { const r = b.getBoundingClientRect(); return [screenX + r.left, top + r.top, r.width, r.height]; };
+  requestAnimationFrame(() => {
+    fetch('/api/dock?id=' + clip.id, { method: 'POST', body: JSON.stringify([...rect(inner('btnDiscard')), ...rect(inner('btnStop'))]) }).catch(() => {});
+  });
+}
+addEventListener('resize', reportDock);
 
 async function endClip() {
   const c = clip;

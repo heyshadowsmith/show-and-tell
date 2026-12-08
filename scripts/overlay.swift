@@ -266,54 +266,67 @@ InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
 
 // MARK: - Floating Send / Discard buttons (recording mode)
 //
-// A small panel in the bottom-right corner of the main screen, above every app,
-// so the clip can be sent or thrown away without going back to the recorder.
+// Copies of the recorder page's Discard and Send buttons, floating above every app,
+// so the clip can be sent or thrown away from anywhere. The page reports where its
+// buttons are on screen ("dock" on stdin) and these sit exactly on top of them, so
+// they look like the same buttons. Until it does, they wait in the bottom-right corner.
+let mutedText = NSColor(srgbRed: 0xcb / 255.0, green: 0xd5 / 255.0, blue: 0xe1 / 255.0, alpha: 1)
+
 final class DockView: NSView {
     let started = Date()
     var sendRect = NSRect.zero, discardRect = NSRect.zero
+    var matched = false
     var hover: String? = nil
+    override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.set()
         dirtyRect.fill()
-        let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 16, yRadius: 16)
-        NSColor(white: 0.07, alpha: 0.94).setFill()
-        bg.fill()
-        NSColor(white: 1, alpha: 0.12).setStroke()
-        bg.lineWidth = 1
-        bg.stroke()
-
+        if !matched {
+            let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 14, yRadius: 14)
+            NSColor(white: 0.07, alpha: 0.94).setFill()
+            bg.fill()
+        }
         let secs = Int(Date().timeIntervalSince(started))
-        let time = String(format: "%d:%02d", secs / 60, secs % 60)
+        let time = String(format: "%02d:%02d", secs / 60, secs % 60)
         let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-        let pad: CGFloat = 8, h = bounds.height - pad * 2
 
-        discardRect = NSRect(x: pad, y: pad, width: 96, height: h)
         if hover == "discard" {
             NSColor(white: 1, alpha: 0.08).setFill()
-            NSBezierPath(roundedRect: discardRect, xRadius: 10, yRadius: 10).fill()
+            NSBezierPath(roundedRect: discardRect, xRadius: 6, yRadius: 6).fill()
         }
         let dl = "Discard" as NSString
-        let dAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(white: 0.78, alpha: 1)]
+        let dAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: hover == "discard" ? NSColor.white : mutedText]
         let ds = dl.size(withAttributes: dAttrs)
         dl.draw(at: NSPoint(x: discardRect.midX - ds.width / 2, y: discardRect.midY - ds.height / 2), withAttributes: dAttrs)
 
-        sendRect = NSRect(x: discardRect.maxX + 6, y: pad, width: bounds.width - discardRect.maxX - 6 - pad, height: h)
-        (hover == "send" ? recRed.blended(withFraction: 0.12, of: .white)! : recRed).setFill()
-        NSBezierPath(roundedRect: sendRect, xRadius: 10, yRadius: 10).fill()
+        (hover == "send" ? recRed.blended(withFraction: 0.1, of: .white)! : recRed).setFill()
+        NSBezierPath(roundedRect: sendRect, xRadius: 6, yRadius: 6).fill()
         let sl = "Send to Claude" as NSString
         let sAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
         let tAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
         let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)
-        let total = ss.width + 22 + ts.width
+        let icon: CGFloat = 16, total = icon + 8 + ss.width + 21 + 14 + ts.width
         var x = sendRect.midX - total / 2
+        // The paper-plane icon from the page's button (24-unit path, scaled to 16).
+        let k = icon / 24, oy = sendRect.midY - icon / 2
+        let plane = NSBezierPath()
+        plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k))
+        plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 15 * k, y: oy + 22 * k))
+        plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k)); plane.line(to: NSPoint(x: x + 2 * k, y: oy + 9 * k)); plane.close()
+        plane.lineWidth = 2 * k * 1.0; plane.lineJoinStyle = .round; plane.lineCapStyle = .round
+        NSColor.white.setStroke(); plane.stroke()
+        x += icon + 8
         sl.draw(at: NSPoint(x: x, y: sendRect.midY - ss.height / 2), withAttributes: sAttrs)
         x += ss.width + 10
-        let on = Int(Date().timeIntervalSince1970 * 2) % 2 == 0
+        NSColor(white: 1, alpha: 0.35).setFill()
+        NSRect(x: x, y: sendRect.midY - 9, width: 1, height: 18).fill()
+        x += 11
+        let on = Int(Date().timeIntervalSince1970 / 0.6) % 2 == 0
         NSColor(white: 1, alpha: on ? 1 : 0.35).setFill()
-        NSBezierPath(ovalIn: NSRect(x: x, y: sendRect.midY - 3.5, width: 7, height: 7)).fill()
-        (time as NSString).draw(at: NSPoint(x: x + 12, y: sendRect.midY - ts.height / 2), withAttributes: tAttrs)
+        NSBezierPath(ovalIn: NSRect(x: x, y: sendRect.midY - 4, width: 8, height: 8)).fill()
+        (time as NSString).draw(at: NSPoint(x: x + 14, y: sendRect.midY - ts.height / 2), withAttributes: tAttrs)
     }
 
     override func mouseDown(with e: NSEvent) {
@@ -333,25 +346,50 @@ final class DockView: NSView {
     }
 }
 
+var dockPanel: NSPanel? = nil
+var dockView: DockView? = nil
+
 func makeDock() {
-    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-    let size = NSSize(width: 330, height: 58), margin: CGFloat = 22
-    let vf = screen.visibleFrame
-    let p = NSPanel(contentRect: NSRect(x: vf.maxX - size.width - margin, y: vf.minY + margin, width: size.width, height: size.height),
+    let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
     p.isOpaque = false
     p.backgroundColor = .clear
-    p.hasShadow = true
+    p.hasShadow = false
     p.becomesKeyOnlyIfNeeded = true
     p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    let v = DockView(frame: NSRect(origin: .zero, size: size))
+    let v = DockView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
     p.contentView = v
-    p.orderFrontRegardless()
     dockPanel = p
-    Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in v.needsDisplay = true }
+    dockView = v
+    Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in v.needsDisplay = true }
+    // If the page doesn't say where its buttons are, sit in the bottom-right corner.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        guard !v.matched, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let size = NSSize(width: 384, height: 62), vf = screen.visibleFrame
+        p.setFrame(NSRect(x: vf.maxX - size.width - 14, y: vf.minY + 14, width: size.width, height: size.height), display: false)
+        v.frame = NSRect(origin: .zero, size: size)
+        v.discardRect = NSRect(x: 8, y: 8, width: 120, height: size.height - 16)
+        v.sendRect = NSRect(x: 136, y: 8, width: size.width - 144, height: size.height - 16)
+        p.orderFrontRegardless()
+    }
 }
-var dockPanel: NSPanel? = nil
+
+// "dock dx dy dw dh sx sy sw sh": the page's Discard and Send buttons, in screen points
+// with the origin at the top-left of the main display (as CSS screenX/screenY).
+func placeDock(_ n: [CGFloat]) {
+    guard n.count == 8, let p = dockPanel, let v = dockView else { return }
+    let d = NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), s = NSRect(x: n[4], y: n[5], width: n[6], height: n[7])
+    let u = d.union(s)
+    let h = NSScreen.screens.first?.frame.height ?? 0
+    p.setFrame(NSRect(x: u.minX, y: h - u.maxY, width: u.width, height: u.height), display: false)
+    v.frame = NSRect(origin: .zero, size: u.size)
+    v.discardRect = d.offsetBy(dx: -u.minX, dy: -u.minY)
+    v.sendRect = s.offsetBy(dx: -u.minX, dy: -u.minY)
+    v.matched = true
+    v.needsDisplay = true
+    p.orderFrontRegardless()
+}
 
 // MARK: - Status mode (overlay --status)
 //
@@ -495,7 +533,13 @@ makeDock()
 
 // Quit when the recorder closes our stdin (clip sent, discarded, or the server died).
 DispatchQueue.global().async {
-    while readLine() != nil {}
+    while let line = readLine() {
+        let parts = line.split(separator: " ")
+        if parts.first == "dock" {
+            let nums = parts.dropFirst().compactMap { Double($0) }.map { CGFloat($0) }
+            DispatchQueue.main.async { placeDock(nums) }
+        }
+    }
     DispatchQueue.main.async { exit(0) }
 }
 emit(["type": "ready", "screens": NSScreen.screens.map { ["w": $0.frame.width, "h": $0.frame.height] }])

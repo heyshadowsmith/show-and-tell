@@ -531,6 +531,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     S["messages"].remove(m)
                 shutil.rmtree(m["dir"], ignore_errors=True)
             return self._send(200, {"ok": True})
+        if path == "/api/dock":
+            # Where the page's Discard and Send buttons are on screen, so the overlay's
+            # floating copies sit exactly on top of them.
+            m = self._msg(url.query)
+            proc = m and m.get("_overlay")
+            try:
+                nums = [float(v) for v in json.loads(body or b"[]")][:8]
+            except (ValueError, TypeError):
+                nums = []
+            if proc and proc.poll() is None and len(nums) == 8:
+                try:
+                    proc.stdin.write("dock " + " ".join(f"{v:.1f}" for v in nums) + "\n")
+                    proc.stdin.flush()
+                except OSError:
+                    pass
+            return self._send(200, {"ok": True})
         if path == "/api/countdown":
             # The page asks for the 3-2-1 across the whole screen; it shows its own if this fails.
             return self._send(200, {"overlay": status_overlay("countdown 3")})
