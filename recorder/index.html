@@ -72,6 +72,22 @@
   .stage #canvasEmpty { display: none; }
   .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
   .stage[data-view="canvas"] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
+  /* While Claude works, the stage says so: a sweeping lime edge plus a pill with the current step. */
+  .busy { position: absolute; left: 50%; bottom: 16px; translate: -50% 8px; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+          padding: 7px 16px 7px 12px; border-radius: 999px; background: oklch(0.16 0.01 260 / .88); backdrop-filter: blur(8px);
+          border: 1px solid color-mix(in oklab, var(--ui-primary) 45%, transparent); color: var(--ui-foreground); font-size: 13.5px; font-weight: 500;
+          opacity: 0; pointer-events: none; transition: opacity .25s, translate .25s; z-index: 3; }
+  .busy span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .busy .spark { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--ui-primary) 30%, transparent);
+                 border-top-color: var(--ui-primary); animation: spin .8s linear infinite; }
+  @keyframes spin { to { rotate: 360deg; } }
+  .stage[data-busy] .busy { opacity: 1; translate: -50% 0; }
+  .stage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .3s;
+                  padding: 2px; background: conic-gradient(from var(--sweep), transparent 0 70%, var(--ui-primary) 85%, transparent 100%);
+                  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+  .stage[data-busy]::after { opacity: 1; animation: sweep 2.4s linear infinite; }
+  @property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+  @keyframes sweep { to { --sweep: 360deg; } }
   .stage[data-view="canvas"] video#screen, .stage[data-view="canvas"] #empty { visibility: hidden; }
   .steps li { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
               background: var(--ui-muted); color: var(--ui-muted-foreground); font-size: 14px; font-weight: 500;
@@ -268,6 +284,7 @@
     <div class="badge" id="badge"><span class="dot"></span><span id="timer">00:00</span></div>
     <div class="countdown" id="countdown">3</div>
     <div class="toast" id="toast" role="status"></div>
+    <div class="busy" id="stageBusy" aria-hidden="true"><span class="spark"></span><span id="stageBusyText">Claude is working…</span></div>
   </div>
 
   <div class="bar">
@@ -748,6 +765,8 @@ function render(s) {
 
   const working = s.messages.some((m) => m.state === 'claimed');
   $('working').toggleAttribute('data-show', working);
+  $('stage').toggleAttribute('data-busy', working);
+  $('stageBusyText').textContent = s.status || 'Claude is working…';
   $('workingText').textContent = s.status ? s.status : 'Claude is working…';
 
   const p = $('presence');
