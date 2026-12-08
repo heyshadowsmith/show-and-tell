@@ -314,13 +314,22 @@ final class DockView: NSView {
         let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)
         let icon: CGFloat = 16, total = icon + 8 + ss.width + 21 + 14 + ts.width
         var x = sendRect.midX - total / 2
-        // The paper-plane icon from the page's button (24-unit path, scaled to 16).
-        let k = icon / 24, oy = sendRect.midY - icon / 2
+        // The page's Send icon: the logo's capture corners around a paper plane.
+        let box = NSRect(x: x - 2, y: sendRect.midY - 10, width: 20, height: 20), arm: CGFloat = 5.5
+        let corners = NSBezierPath()
+        corners.move(to: NSPoint(x: box.minX, y: box.minY + arm)); corners.line(to: NSPoint(x: box.minX, y: box.minY)); corners.line(to: NSPoint(x: box.minX + arm, y: box.minY))
+        corners.move(to: NSPoint(x: box.maxX - arm, y: box.minY)); corners.line(to: NSPoint(x: box.maxX, y: box.minY)); corners.line(to: NSPoint(x: box.maxX, y: box.minY + arm))
+        corners.move(to: NSPoint(x: box.maxX, y: box.maxY - arm)); corners.line(to: NSPoint(x: box.maxX, y: box.maxY)); corners.line(to: NSPoint(x: box.maxX - arm, y: box.maxY))
+        corners.move(to: NSPoint(x: box.minX + arm, y: box.maxY)); corners.line(to: NSPoint(x: box.minX, y: box.maxY)); corners.line(to: NSPoint(x: box.minX, y: box.maxY - arm))
+        corners.lineWidth = 1.7; corners.lineCapStyle = .round; corners.lineJoinStyle = .round
+        NSColor.white.setStroke(); corners.stroke()
+        let k = (icon - 5) / 24, oy = sendRect.midY - (icon - 5) / 2
+        x += 2.5
         let plane = NSBezierPath()
         plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k))
         plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 15 * k, y: oy + 22 * k))
         plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k)); plane.line(to: NSPoint(x: x + 2 * k, y: oy + 9 * k)); plane.close()
-        plane.lineWidth = 2 * k * 1.0; plane.lineJoinStyle = .round; plane.lineCapStyle = .round
+        plane.lineWidth = 1.6; plane.lineJoinStyle = .round; plane.lineCapStyle = .round
         NSColor.white.setStroke(); plane.stroke()
         x += icon + 8
         sl.draw(at: NSPoint(x: x, y: sendRect.midY - ss.height / 2), withAttributes: sAttrs)

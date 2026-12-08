@@ -106,6 +106,7 @@
   /* While a clip records, the whole window gets a red frame, and the timer rides on the Send button. */
   body[data-rec][data-rec-window]::after { content: ""; position: fixed; inset: 0; border: 3px solid var(--rec); pointer-events: none; z-index: 50;
                           box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rec) 40%, transparent); }
+  #btnStop svg.send-mark { width: 20px; height: 20px; }
   #btnStop .rec-time { font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; margin-left: 4px;
                        border-left: 1px solid oklch(1 0 0 / .35); }
   #btnStop .rec-time i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pulse 1.2s infinite; }
@@ -460,7 +461,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
         <span id="startLabel">Record</span></button></ui-button>
       <ui-button id="btnStop"><button data-variant="solid" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+        <svg class="send-mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="2.6" d="M5 11V5h6M21 5h6v6M27 21v6h-6M11 27H5v-6"/><g transform="translate(8.2 8.6) scale(.64)" stroke-width="3"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></g></svg>
         Send<span class="rec-time"><i></i><span id="timer">00:00</span></span></button></ui-button>
   </div>
 </aside>
