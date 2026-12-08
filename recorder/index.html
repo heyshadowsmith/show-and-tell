@@ -149,7 +149,7 @@
   .presence[data-on] i { background: var(--ui-primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-primary) 20%, transparent); }
   .chat-head [data-slot="button"] { height: 2rem; padding-inline: .75rem; font-size: 13px; }
 
-  .thread { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; }
+  .thread { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
   .welcome { margin: auto 8px; text-align: center; color: var(--ui-muted-foreground); display: grid; gap: 10px; justify-items: center; padding: 24px 0; }
   .welcome svg { width: 40px; height: 40px; color: var(--ui-primary); }
   .welcome h3 { margin: 0; color: var(--ui-foreground); font-size: 16px; }
@@ -538,7 +538,7 @@ async function endClip() {
 async function stop() {
   if (!clip || busy) return;
   busy = true;
-  $('thread').scrollTop = $('thread').scrollHeight;  // sending brings the chat down to your clip
+  pinToBottom();  // sending brings the chat down to your clip
   const duration = (Date.now() - startedAt) / 1000;
   setStep(screenStream ? 2 : 1);
   inner('btnStart').hidden = true;
@@ -631,6 +631,27 @@ function statusFor(m, listening) {
 
 const rendered = new Map();
 let lastClaudeCount = -1, unread = 0, lastSig = '';
+
+// Staying at the bottom. It used to stop short: the scroll was smooth, and videos, thumbnails
+// and replies kept growing the thread after it had aimed. Now activity "pins" the chat: it jumps
+// instantly, and stays pinned while content keeps growing, until you scroll up yourself.
+let pinned = true;
+function pinToBottom() {
+  pinned = true;
+  const t = $('thread');
+  t.scrollTo({ top: t.scrollHeight, behavior: 'instant' });
+}
+{
+  const t = $('thread');
+  new ResizeObserver(() => { if (pinned) t.scrollTo({ top: t.scrollHeight, behavior: 'instant' }); }).observe(t);
+  const grow = new ResizeObserver(() => { if (pinned) t.scrollTo({ top: t.scrollHeight, behavior: 'instant' }); });
+  new MutationObserver(() => { for (const el of t.children) grow.observe(el); }).observe(t, { childList: true });
+  for (const el of t.children) grow.observe(el);
+  t.addEventListener('load', () => { if (pinned) t.scrollTo({ top: t.scrollHeight, behavior: 'instant' }); }, true);  // images
+  t.addEventListener('loadedmetadata', () => { if (pinned) t.scrollTo({ top: t.scrollHeight, behavior: 'instant' }); }, true);  // videos
+  // Scrolling up yourself unpins it (wheel, trackpad, keys, dragging the scrollbar).
+  t.addEventListener('scroll', () => { if (t.scrollHeight - t.scrollTop - t.clientHeight > 40) pinned = false; else pinned = true; }, { passive: true });
+}
 
 function renderUser(m, s) {
   let el = rendered.get(m.id);
@@ -861,7 +882,7 @@ function render(s) {
   // The chat anchors to the bottom: any activity (a new message, a clip's progress, Claude's status)
   // brings you down to it, even if you'd scrolled up. With nothing happening, it stays where you put it.
   const sig = JSON.stringify([s.messages.map((m) => [m.id, m.state, m.step]), s.status]);
-  if (sig !== lastSig || nearBottom) thread.scrollTop = thread.scrollHeight;
+  if (sig !== lastSig || nearBottom) pinToBottom();
   lastSig = sig;
 
   if (s.ended) endUI();
