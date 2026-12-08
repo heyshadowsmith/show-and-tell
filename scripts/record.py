@@ -123,7 +123,7 @@ def compose(out_dir):
     if not has_cam:
         filters = ["[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,split=2[vout][scr2]"]
     else:
-        # Webcam on: your face in a round bubble with a thin lime ring, bottom left, burned into
+        # Webcam on: your face in a round bubble with a thin lime ring, top right, burned into
         # recording.mp4 (the one you watch and download). screen.mp4 stays clean for screenshots.
         ci = len(inputs) // 2
         inputs += ["-i", cam]
@@ -133,7 +133,7 @@ def compose(out_dir):
             f"[{ci}:v]crop='min(iw,ih)':'min(iw,ih)',scale=320:320,hflip,format=yuva420p,"
             f"geq=lum='if({ring},194,lum(X,Y))':cb='if({ring},57,cb(X,Y))':cr='if({ring},121,cr(X,Y))'"
             ":a='if(lte(hypot(X-W/2,Y-H/2),W/2),255,0)'[cam]",
-            "[base][cam]overlay=x=40:y=H-h-40:eof_action=pass[vout]",
+            "[base][cam]overlay=x=W-w-40:y=40:eof_action=pass[vout]",
         ]
     audio = (["[0:a]"] if "audio" in s_streams else []) + (["[1:a]"] if "audio" in m_streams else [])
     if len(audio) == 2:
