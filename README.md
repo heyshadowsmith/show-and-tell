@@ -1,0 +1,36 @@
+# video-prompt
+
+A Claude Code skill that turns a screen recording into a prompt.
+
+Record your screen and webcam in the browser (or use any existing `.mp4`), and the
+skill gives Claude Code:
+
+- a screenshot each time the screen changes and settles
+- a timestamped transcript of what you said, made locally with Whisper
+- `prompt.md`, which interleaves the two by time
+
+It's good for showing Claude a bug, walking through a design, or explaining a task out loud.
+
+## Install
+
+```bash
+git clone https://github.com/heyshadowsmith/video-prompting ~/.claude/skills/video-prompt
+bash ~/.claude/skills/video-prompt/scripts/setup.sh   # ffmpeg + faster-whisper
+```
+
+## Use
+
+In Claude Code:
+
+- "record a video prompt" opens the recorder. Click **Stop and send to Claude** when you're done.
+- "use this video as a prompt: ~/Desktop/bug.mp4" processes an existing file.
+
+Or run the scripts directly:
+
+```bash
+python3 scripts/record.py                                   # record, then process
+~/.video-prompt/venv/bin/python scripts/process_video.py video.mp4   # existing video
+```
+
+See [SKILL.md](SKILL.md) for how Claude uses it, and [references/](references/) for
+the output format and troubleshooting.
