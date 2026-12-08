@@ -579,30 +579,6 @@ if CommandLine.arguments.contains("--status") {
     }
     app.run()
 }
-// overlay --track: no windows, no hotkeys. Report the pointer's path, clicks and typing (never which
-// keys: only that you typed, placed where you last clicked) for the demo take's follow camera.
-// Quits when stdin closes.
-if CommandLine.arguments.contains("--track") {
-    var lastClick = NSEvent.mouseLocation, lastKey = 0.0
-    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
-        lastClick = NSEvent.mouseLocation
-        emit(["type": "click"].merging(locate(lastClick)) { a, _ in a })
-    }
-    NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { _ in  // needs Input Monitoring; silent without
-        let now = Date().timeIntervalSince1970
-        if now - lastKey > 0.4 { lastKey = now; emit(["type": "key"].merging(locate(lastClick)) { a, _ in a }) }
-    }
-    var lastMove = NSEvent.mouseLocation
-    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in  // the pointer's path, 10 times a second
-        let p = NSEvent.mouseLocation
-        if hypot(p.x - lastMove.x, p.y - lastMove.y) > 3 { lastMove = p; emit(["type": "move"].merging(locate(p)) { a, _ in a }) }
-    }
-    DispatchQueue.global().async {
-        while readLine() != nil {}
-        DispatchQueue.main.async { exit(0) }
-    }
-    app.run()
-}
 registerHotKey(kVK_ANSI_D, id: 1)
 registerHotKey(kVK_ANSI_R, id: 2)
 Ctl.shared.setup()

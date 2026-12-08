@@ -45,8 +45,7 @@ import urllib.parse
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdp
-import follow  # noqa: E402
+import cdp  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
@@ -176,35 +175,6 @@ def build_overlay():
             log("Overlay build failed; clips will work without it.\n" + res.stderr[-1500:])
     except OSError as e:
         log(f"Overlay unavailable: {e}")
-
-
-def start_tracker(t):
-    """overlay --track for a demo take: clicks and typing into the take's events.jsonl."""
-    if not os.path.exists(OVERLAY_BIN):
-        return
-    try:
-        proc = subprocess.Popen([OVERLAY_BIN, "--track"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, text=True)
-    except OSError:
-        return
-    t["_tracker"] = proc
-
-    def read():
-        with open(os.path.join(t["dir"], "events.jsonl"), "a") as f:
-            for line in proc.stdout:
-                f.write(line)
-                f.flush()
-    threading.Thread(target=read, daemon=True).start()
-
-
-def stop_tracker(t):
-    proc = t.pop("_tracker", None)
-    if proc:
-        try:
-            proc.stdin.close()
-            proc.wait(timeout=3)
-        except Exception:
-            proc.kill()
 
 
 def start_overlay(m):
@@ -588,8 +558,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 tid = f"take-{len(TAKES) + 1:02d}"
                 d = os.path.join(CTX["dir"], tid)
                 os.makedirs(d, exist_ok=True)
-                TAKES[tid] = {"dir": d, "created": time.time(), "ready": False, "t0": time.time()}
-            start_tracker(TAKES[tid])  # clicks and typing, for the follow camera
+                TAKES[tid] = {"dir": d, "created": time.time(), "ready": False}
             return self._send(200, {"id": tid})
         if path == "/api/take/chunk":
             q = parse_qs(url.query)
@@ -605,23 +574,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             t = TAKES.get(tid)
             if not t:
                 return self._send(404, {"error": "no take"})
-            stop_tracker(t)
             try:
                 compose(t["dir"])
             except Exception as e:
                 return self._send(500, {"error": str(e)})
-            # The follow camera: zoom toward each click and typing burst, then ease back out.
-            # The untouched take is kept next to it as original.mp4.
-            rec = os.path.join(t["dir"], "recording.mp4")
-            try:
-                followed = os.path.join(t["dir"], "followed.mp4")
-                n = follow.run(rec, os.path.join(t["dir"], "events.jsonl"), t["t0"], followed)
-                if n:
-                    os.replace(rec, os.path.join(t["dir"], "original.mp4"))
-                    os.replace(followed, rec)
-                    log(f"Follow camera: {n} shots")
-            except Exception as e:  # a plain take is better than none
-                log(f"Follow camera skipped: {e}")
             t["ready"] = True
             # It lands in the conversation as your own video, state "saved": shown and downloadable,
             # never delivered to Claude.
