@@ -703,6 +703,8 @@ function reportDock() {
   });
 }
 addEventListener('resize', reportDock);
+// ...and whenever the page's buttons move for any other reason, so the floating copies follow.
+new ResizeObserver(() => reportDock()).observe(document.querySelector('aside'));
 
 // The camera: off by default. On, your webcam shows in a bubble so you can frame yourself, and
 // every clip you record gets you in a round bubble, bottom left, ready to download as a demo.
