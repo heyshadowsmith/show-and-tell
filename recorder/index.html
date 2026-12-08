@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Show &amp; Tell with Claude</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%232f2047%22/%3E%3Cpath%20d%3D%22M6%2012V6h6M20%206h6v6M26%2020v6h-6M12%2026H6v-6%22%20fill%3D%22none%22%20stroke%3D%22%23f3c781%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%23f3c781%22%3E%3Crect%20x%3D%2210.4%22%20y%3D%2213%22%20width%3D%222.4%22%20height%3D%226%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2214.8%22%20y%3D%2210%22%20width%3D%222.4%22%20height%3D%2212%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2219.2%22%20y%3D%2212%22%20width%3D%222.4%22%20height%3D%228%22%20rx%3D%221.2%22/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%230b0d12%22/%3E%3Cpath%20d%3D%22M6%2012V6h6M20%206h6v6M26%2020v6h-6M12%2026H6v-6%22%20fill%3D%22none%22%20stroke%3D%22%23c4f141%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%23c4f141%22%3E%3Crect%20x%3D%2210.4%22%20y%3D%2213%22%20width%3D%222.4%22%20height%3D%226%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2214.8%22%20y%3D%2210%22%20width%3D%222.4%22%20height%3D%2212%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2219.2%22%20y%3D%2212%22%20width%3D%222.4%22%20height%3D%228%22%20rx%3D%221.2%22/%3E%3C/g%3E%3C/svg%3E">
 <script type="module" src="https://ui-sdk.dev/web@0.1.0-beta.24.js"></script>
 <link rel="stylesheet" href="https://ui-sdk.dev/web@0.1.0-beta.24.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,21 +18,20 @@
     --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
     --ui-font-size: 0.9375rem;
     --ui-radius: 0.375rem;
-    --ui-background: #170f24;
-    --ui-foreground: #fbf8f7;   /* Openly cream */
-    --ui-muted: #2f2047;        /* Openly plum */
-    --ui-muted-foreground: #d8cde3;
-    --ui-border: #46395b;
-    --ui-input: #815f99;
-    --ui-primary: #f3c781;      /* Openly gold leads on dark plum */
-    --accent: #815f99;          /* Openly purple */
-    --ui-primary-foreground: #2f2047;
+    --ui-background: #030303;
+    --ui-foreground: #fafbff;
+    --ui-muted: #1e293b;
+    --ui-muted-foreground: #cbd5e1;
+    --ui-border: #334155;
+    --ui-input: #64748b;
+    --ui-primary: #c4f141;
+    --ui-primary-foreground: #030303;
     --ui-ring: color-mix(in oklab, var(--ui-primary) 35%, transparent);
     --ui-ring-border: var(--ui-primary);
-    --panel: #1d1430;
-    --panel-2: #2a1e40;
-    --rec: #ef6b51;             /* Openly coral */
-    --ok: #f3c781;
+    --panel: #0b0d12;
+    --panel-2: #11151c;
+    --rec: oklch(0.63 0.2 25);
+    --ok: #92be0e;
     --err: oklch(0.72 0.15 25);
     --chat-w: 420px;
   }
@@ -52,7 +51,7 @@
   .stage[data-shared] iframe#canvas:not([src]) ~ .canvas-maker { display: block; text-align: center; }
   .maker { font-size: 13px; color: var(--ui-muted-foreground); letter-spacing: .01em; text-align: right; }
   .maker a { color: var(--ui-foreground, #e9ebef); font-weight: 600; text-decoration: none; transition: color .15s; }
-  .maker a:hover, .maker a:focus-visible { color: var(--ui-primary); }
+  .maker a:hover, .maker a:focus-visible { color: var(--lime, #c4f141); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
   .clear-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
                background: transparent; border: 1px solid var(--ui-border); color: var(--ui-muted-foreground); font: 500 13.5px var(--ui-font-sans); }
@@ -432,7 +431,7 @@
 <main>
  <div class="wrap">
   <div class="head">
-  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2f2047"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#f3c781" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#f3c781"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   <span class="take-pill" id="takePill" title="Recording a demo"><i></i>Demo <span id="takeTime">00:00</span></span>
   </div>
   <div class="stage" id="stage" data-view="canvas">
@@ -1065,13 +1064,13 @@ let favTimer = null;
 function favFrame(t) {
   const h = [0, 1, 2].map((i) => 4 + 8 * (0.5 + 0.5 * Math.sin(t * [7, 9, 6][i] + i * 1.7)));
   const bars = h.map((v, i) => `<rect x="${10.4 + i * 4.4}" y="${16 - v / 2}" width="2.4" height="${v}" rx="1.2"/>`).join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2f2047"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#f3c781" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#f3c781">${bars}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141">${bars}</g></svg>`;
   return 'data:image/svg+xml,' + encodeURIComponent(svg);
 }
 function recFavicon(on) {
   if (on) {
     clearInterval(favTimer); favTimer = null;
-    favLink.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#2f2047"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#f3c781" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="5.5" fill="#ef6b51"/></svg>');
+    favLink.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="5.5" fill="#e5484d"/></svg>');
   } else favLink.href = favStill;
 }
 function animateFavicon(on) {
@@ -1297,7 +1296,7 @@ poll();
       } else {  // a capture corner whose arms open toward the pointer
         const sx = Math.sign(x - px) || 1, sy = Math.sign(y - py) || 1, a = 3.5 + k * 6;
         const cx = px - sx * a / 2, cy = py - sy * a / 2;
-        ctx.strokeStyle = `rgba(243,199,129,${(0.15 + k * 0.85).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(196,241,65,${(0.15 + k * 0.85).toFixed(3)})`;
         ctx.moveTo(cx, cy + sy * a); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx * a, cy);
       }
       ctx.stroke();
