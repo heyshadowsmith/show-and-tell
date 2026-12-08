@@ -1,4 +1,4 @@
-# show-and-tell
+# <img src="logo.svg" width="32" height="32" alt="" align="top"> show-and-tell
 
 A Claude Code skill that turns a screen recording into a prompt.
 
