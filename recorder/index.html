@@ -151,8 +151,9 @@
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   /* Your webcam, live, so you can frame yourself. It's hidden while recording (the clip gets the
      bubble burned in instead), so it never shows up twice. */
-  .cam-bubble { position: absolute; right: 22px; top: 22px; width: 150px; height: 150px; border-radius: 50%; object-fit: cover;
-                transform: scaleX(-1); box-shadow: 0 0 0 3px var(--ui-primary), 0 12px 30px rgba(0,0,0,.5); z-index: 6; display: none; }
+  /* In the top bar's empty right side, so it never covers the Canvas. */
+  .cam-bubble { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; flex: none;
+                transform: scaleX(-1); box-shadow: 0 0 0 2.5px var(--ui-primary); display: none; }
   .cam-bubble[data-on] { display: block; animation: fade-up .3s var(--ease-out) both; }
   body[data-rec] .cam-bubble { display: none; }
   /* Download on every clip: top right of the video, shows on hover. */
@@ -409,6 +410,7 @@
  <div class="wrap">
   <div class="head">
   <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
+  <video class="cam-bubble" id="camPreview" muted playsinline autoplay aria-label="Your camera"></video>
   </div>
   <div class="stage" id="stage" data-view="canvas">
     <div class="empty" id="empty">
@@ -418,7 +420,6 @@
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
     <div class="maker canvas-maker">Made by <a href="https://shadowsmith.com" target="_blank" rel="noopener">Shadow Smith</a> with only his spacebar and voice.</div>
-    <video class="cam-bubble" id="camPreview" muted playsinline autoplay aria-label="Your camera"></video>
     <div class="field" id="field" aria-hidden="true"><canvas></canvas></div>
     <div class="empty canvas-empty" id="canvasEmpty">
       <h2 class="cta">What should Claude show you?</h2>
