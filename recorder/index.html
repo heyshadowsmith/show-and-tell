@@ -105,13 +105,8 @@
   .stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--panel); border-radius: 10px; overflow: hidden;
            border: 1px solid var(--ui-border); display: grid; place-items: center; transition: border-color .2s, box-shadow .2s; }
   .stage[data-rec] { border-color: var(--rec); box-shadow: 0 0 0 3px color-mix(in oklab, var(--rec) 25%, transparent); }
-  /* Canvas is the main view. The shared screen is a small live thumbnail in the corner;
-     click it to see it big, click again to tuck it back. */
-  .stage video#screen { position: absolute; right: 14px; bottom: 14px; width: 220px; z-index: 3; display: none; object-fit: contain;
-                        border-radius: 10px; border: 1px solid var(--ui-border); background: #000; cursor: zoom-in;
-                        box-shadow: 0 10px 30px oklch(0 0 0 / .55); transition: width .2s; }
-  .stage[data-shared] video#screen { display: block; }
-  .stage[data-shared][data-pip-big] video#screen { inset: 14px; width: auto; height: calc(100% - 28px); cursor: zoom-out; }
+  /* Canvas is the main view. The shared screen is never shown: you are looking at it already. */
+  .stage video#screen { display: none; }
   .canvas-title { font-size: 13.5px; font-weight: 600; color: var(--ui-muted-foreground); letter-spacing: .02em; }
   .stage .empty { color: var(--ui-muted-foreground); text-align: center; padding: 24px; position: absolute; display: grid; gap: 12px; justify-items: center; }
   .stage .empty svg { width: 44px; height: 44px; opacity: .8; }
@@ -704,7 +699,6 @@ addEventListener('message', async (e) => {
   poll();
 });
 function showView() { $('stage').removeAttribute('data-pip-big'); }  // bring the Canvas forward
-$('screen').addEventListener('click', () => $('stage').toggleAttribute('data-pip-big'));
 function renderCanvas(c) {
   if (!c || c.version === canvasVersion) return;
   canvasNow = c;
