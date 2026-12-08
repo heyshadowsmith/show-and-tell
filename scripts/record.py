@@ -447,6 +447,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["page_left"] = None
                 S["page_polled"] = True
                 return self._send(200, public_state())
+        if path == "/claude-spark.png":
+            # The official Claude spark, read from the Claude desktop app if it's installed. It isn't
+            # copied into this repo; without the app the page keeps its own drawn spark.
+            for f in ("/Applications/Claude.app/Contents/Resources/TrayIconTemplate@3x.png",
+                      "/Applications/Claude.app/Contents/Resources/TrayIconTemplate@2x.png"):
+                if os.path.exists(f):
+                    return self._file(f, "image/png")
+            return self._send(404, {"error": "Claude app not found"})
         if path == "/kit.js":
             with open(os.path.join(RECORDER_DIR, "canvas-kit.js"), "rb") as f:
                 return self._send(200, f.read(), "text/javascript; charset=utf-8")
