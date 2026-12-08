@@ -118,7 +118,8 @@ the recording:
 python3 ~/.claude/skills/show-and-tell/scripts/record.py --demo steps.json
 ```
 
-`steps.json` is `{"steps": [...], "reply": "markdown"}`, with steps like
+`steps.json` is `{"steps": [...], "reply": "markdown", "style": "tilt"}` (`style`
+is optional: `"tilt"` shows the app at a 3D product-shot angle between actions), with steps like
 `{"click": "#add", "say": "1 · Click Add"}`, `{"type": "Milk", "into": "#text"}`,
 `{"key": "Enter"}`, `{"hover": "…"}`, `{"wait": 800}`, `{"say": "…"}`. A lime cursor
 glides to each target, real input does the clicking and typing, captions show
