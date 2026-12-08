@@ -1250,8 +1250,15 @@ async function watchPage() {
     if (pageHTML === null) pageHTML = html;
     else if (html !== pageHTML) {
       // Styles always apply at once, even when the rest has to wait for a reload (mid-clip or demo).
-      const css = new DOMParser().parseFromString(html, 'text/html').querySelector('style');
-      document.querySelectorAll('style').forEach((st) => { if (st.textContent.includes('--ui-primary')) st.textContent = css ? css.textContent : ''; });
+      // Only when they really changed, and double-buffered: the new sheet goes in next to the old
+      // one and the old one leaves a frame later, so the page never shows unstyled (no flicker).
+      const css = (new DOMParser().parseFromString(html, 'text/html').querySelector('style') || {}).textContent || '';
+      const olds = [...document.querySelectorAll('style')].filter((st) => st.textContent.includes('--ui-primary'));
+      if (css && !olds.some((st) => st.textContent === css)) {
+        const next = document.createElement('style'); next.textContent = css;
+        olds[olds.length - 1].after(next);
+        requestAnimationFrame(() => requestAnimationFrame(() => olds.forEach((st) => st.remove())));
+      }
       if (noStyle(html) === noStyle(pageHTML)) toast('Claude updated the page');
       else reloadPending = true;
       pageHTML = html;
