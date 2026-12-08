@@ -12,14 +12,16 @@ import re
 
 THEME_CSS = """
 .hl-k { color: #c4f141; font-weight: 600; }  /* keywords: the app's lime, the lead colour */
+.hl-f { color: #c4f141; }                    /* function and method names: lime too */
+.hl-t { color: #c4f141; }                    /* HTML tags: lime */
+.hl-pr { color: #c4f141; }                   /* CSS properties: lime */
 .hl-s { color: #ff6ad5; }                    /* strings: hot pink */
-.hl-n { color: #2ee8ff; }                    /* numbers, constants: electric cyan */
+.hl-n { color: #2ee8ff; }                    /* numbers, constants, CSS values: electric cyan */
+.hl-a { color: #b58cff; }                    /* HTML attributes: electric violet */
+.hl-x { color: #ffb238; }                    /* CSS at-rules and variables: electric orange */
 .hl-c { color: #6b717c; font-style: italic; }/* comments stay quiet so the rest can be loud */
-.hl-f { color: #ffb238; font-weight: 600; }  /* function and class names: electric orange */
-.hl-t { color: #2ee8ff; }                    /* HTML tags: cyan */
-.hl-a { color: #b58cff; }                    /* attributes, CSS properties: electric violet */
 .hl-p { color: #f4f6f8; }
-.hl-o { color: #c4f141; opacity: .75; }      /* operators: lime, softer */
+.hl-o { color: #c4f141; opacity: .7; }       /* operators: softer lime */
 """
 
 KEYWORDS = {
@@ -85,7 +87,7 @@ def _css(line):
     out, pos = [], 0
     for m in pat.finditer(line):
         out.append(html.escape(line[pos:m.start()]))
-        kind = {"at": "k", "prop": "a", "var": "n"}.get(m.lastgroup, m.lastgroup)
+        kind = {"at": "x", "prop": "pr", "var": "x"}.get(m.lastgroup, m.lastgroup)
         out.append(_span(kind, m.group()))
         pos = m.end()
     out.append(html.escape(line[pos:]))
