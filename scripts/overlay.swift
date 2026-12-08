@@ -4,7 +4,8 @@
 //   - draws a ripple where you click, and a ring where you hold the pointer still,
 //   - lets you draw on the screen: Option-D to start, drag to draw, Option-D to finish,
 //   - turns Option-R into "send the clip" from any app,
-//   - frames every screen in red while recording.
+//   - frames every screen in red while recording,
+//   - floats Send / Discard buttons in the bottom-right corner (events send, discard).
 // Everything it draws is part of the screen, so it ends up in the recording.
 // It prints one JSON line per event (click, dwell, draw, send) to stdout, and
 // exits when stdin closes. No Accessibility permission is needed: clicks come
@@ -263,6 +264,95 @@ InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
 }, 1, &spec, nil, nil)
 
 
+// MARK: - Floating Send / Discard buttons (recording mode)
+//
+// A small panel in the bottom-right corner of the main screen, above every app,
+// so the clip can be sent or thrown away without going back to the recorder.
+final class DockView: NSView {
+    let started = Date()
+    var sendRect = NSRect.zero, discardRect = NSRect.zero
+    var hover: String? = nil
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.set()
+        dirtyRect.fill()
+        let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 16, yRadius: 16)
+        NSColor(white: 0.07, alpha: 0.94).setFill()
+        bg.fill()
+        NSColor(white: 1, alpha: 0.12).setStroke()
+        bg.lineWidth = 1
+        bg.stroke()
+
+        let secs = Int(Date().timeIntervalSince(started))
+        let time = String(format: "%d:%02d", secs / 60, secs % 60)
+        let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        let pad: CGFloat = 8, h = bounds.height - pad * 2
+
+        discardRect = NSRect(x: pad, y: pad, width: 96, height: h)
+        if hover == "discard" {
+            NSColor(white: 1, alpha: 0.08).setFill()
+            NSBezierPath(roundedRect: discardRect, xRadius: 10, yRadius: 10).fill()
+        }
+        let dl = "Discard" as NSString
+        let dAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(white: 0.78, alpha: 1)]
+        let ds = dl.size(withAttributes: dAttrs)
+        dl.draw(at: NSPoint(x: discardRect.midX - ds.width / 2, y: discardRect.midY - ds.height / 2), withAttributes: dAttrs)
+
+        sendRect = NSRect(x: discardRect.maxX + 6, y: pad, width: bounds.width - discardRect.maxX - 6 - pad, height: h)
+        (hover == "send" ? recRed.blended(withFraction: 0.12, of: .white)! : recRed).setFill()
+        NSBezierPath(roundedRect: sendRect, xRadius: 10, yRadius: 10).fill()
+        let sl = "Send to Claude" as NSString
+        let sAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let tAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
+        let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)
+        let total = ss.width + 22 + ts.width
+        var x = sendRect.midX - total / 2
+        sl.draw(at: NSPoint(x: x, y: sendRect.midY - ss.height / 2), withAttributes: sAttrs)
+        x += ss.width + 10
+        let on = Int(Date().timeIntervalSince1970 * 2) % 2 == 0
+        NSColor(white: 1, alpha: on ? 1 : 0.35).setFill()
+        NSBezierPath(ovalIn: NSRect(x: x, y: sendRect.midY - 3.5, width: 7, height: 7)).fill()
+        (time as NSString).draw(at: NSPoint(x: x + 12, y: sendRect.midY - ts.height / 2), withAttributes: tAttrs)
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        if sendRect.contains(p) { Ctl.shared.hotkey(2) }
+        else if discardRect.contains(p) { emit(["type": "discard"]) }
+    }
+    override func mouseMoved(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        let h: String? = sendRect.contains(p) ? "send" : discardRect.contains(p) ? "discard" : nil
+        if h != hover { hover = h; needsDisplay = true }
+    }
+    override func mouseExited(with e: NSEvent) { hover = nil; needsDisplay = true }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
+    }
+}
+
+func makeDock() {
+    guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+    let size = NSSize(width: 330, height: 58), margin: CGFloat = 22
+    let vf = screen.visibleFrame
+    let p = NSPanel(contentRect: NSRect(x: vf.maxX - size.width - margin, y: vf.minY + margin, width: size.width, height: size.height),
+                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+    p.isOpaque = false
+    p.backgroundColor = .clear
+    p.hasShadow = true
+    p.becomesKeyOnlyIfNeeded = true
+    p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    let v = DockView(frame: NSRect(origin: .zero, size: size))
+    p.contentView = v
+    p.orderFrontRegardless()
+    dockPanel = p
+    Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in v.needsDisplay = true }
+}
+var dockPanel: NSPanel? = nil
+
 // MARK: - Status mode (overlay --status)
 //
 // Runs for the whole conversation, separate from the recording overlay. It reads
@@ -401,6 +491,7 @@ if CommandLine.arguments.contains("--status") {
 registerHotKey(kVK_ANSI_D, id: 1)
 registerHotKey(kVK_ANSI_R, id: 2)
 Ctl.shared.setup()
+makeDock()
 
 // Quit when the recorder closes our stdin (clip sent, discarded, or the server died).
 DispatchQueue.global().async {

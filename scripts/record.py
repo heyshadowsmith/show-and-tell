@@ -177,6 +177,9 @@ def start_overlay(m):
                 if ev.get("type") == "send":
                     update(m["id"], stop=True)  # the page sees this and sends the clip
                     continue
+                if ev.get("type") == "discard":
+                    update(m["id"], discard=True)  # the page sees this and throws the clip away
+                    continue
                 if ev.get("type") in ("click", "dwell", "draw"):
                     f.write(json.dumps(ev) + "\n")
                     f.flush()
@@ -298,7 +301,7 @@ def new_message(**fields):
     return m
 
 
-PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop",
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard",
           "output", "code")
 RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000

@@ -770,6 +770,8 @@ function render(s) {
   if (want.some((el, i) => el !== have[i])) for (const el of want) thread.insertBefore(el, $('working'));
   // Option-R in another app asks the overlay to send the clip.
   if (clip && s.messages.some((m) => m.id === clip.id && m.stop)) stop();
+  // The overlay's floating Discard button.
+  if (clip && s.messages.some((m) => m.id === clip.id && m.discard)) discard();
 
   const working = s.messages.some((m) => m.state === 'claimed');
   $('working').toggleAttribute('data-show', working);
