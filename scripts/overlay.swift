@@ -3,7 +3,8 @@
 // A transparent, click-through window over every screen that
 //   - draws a ripple where you click, and a ring where you hold the pointer still,
 //   - lets you draw on the screen: Option-D to start, drag to draw, Option-D to finish,
-//   - turns Option-R into "send the clip" from any app.
+//   - turns Option-R into "send the clip" from any app,
+//   - frames every screen in red while recording.
 // Everything it draws is part of the screen, so it ends up in the recording.
 // It prints one JSON line per event (click, dwell, draw, send) to stdout, and
 // exits when stdin closes. No Accessibility permission is needed: clicks come
@@ -14,6 +15,7 @@ import Cocoa
 import Carbon.HIToolbox
 
 let lime = NSColor(srgbRed: 0xc4 / 255.0, green: 0xf1 / 255.0, blue: 0x41 / 255.0, alpha: 1)
+let recRed = NSColor(srgbRed: 0xe5 / 255.0, green: 0x48 / 255.0, blue: 0x4d / 255.0, alpha: 1)
 
 func emit(_ fields: [String: Any]) {
     var d = fields
@@ -175,6 +177,12 @@ final class OverlayView: NSView {
         NSColor.clear.set()
         dirtyRect.fill()
         let c = Ctl.shared, t = c.now
+
+        // A red frame around every screen for as long as the clip records, whatever app is in front.
+        recRed.setStroke()
+        let frame = NSBezierPath(rect: bounds.insetBy(dx: 2, dy: 2))
+        frame.lineWidth = 4
+        frame.stroke()
 
         if c.drawing {
             // A faint tint and a label, so it's obvious you're in drawing mode.
