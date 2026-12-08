@@ -336,8 +336,42 @@ RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
 
 
+SLASH_RE = re.compile(r"^/[A-Za-z][\w:-]*(\s.*)?$")
+# Slash commands the page can answer itself; any other one goes to Claude to act on.
+SLASH_LOCAL = {"/cost": [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "session_cost.py")]}
+
+
+def run_slash(m):
+    """Play on a `/command` block: run it here if the page knows how, else hand it to Claude."""
+    name = m["text"].split()[0]
+    prompt = os.path.join(m["dir"], "prompt.md")
+    if name in SLASH_LOCAL:
+        try:
+            p = subprocess.run(SLASH_LOCAL[name], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=60)
+            out, code = p.stdout.decode("utf-8", "replace"), p.returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            out, code = str(e), -1
+        with open(prompt, "w") as f:
+            f.write(f"# Slash command run from the chat\n\nThe user pressed play on `{m['text']}`. The page ran it "
+                    "itself (from this session's transcript); the output is already in the thread. Don't run it again: "
+                    "reply in a line or two only if something needs saying.\n\n"
+                    f"Exit code: {code}\n\nOutput:\n\n```\n{out.rstrip()}\n```\n")
+        with LOCK:
+            m.update(output=out, code=code, prompt=prompt, state="ready")
+        return
+    with open(prompt, "w") as f:
+        f.write(f"# Slash command from the chat\n\nThe user pressed play on `{m['text']}`. It is a Claude Code slash "
+                "command, which only the terminal can run. Do what it asks as if they had typed it, with your own tools, "
+                "and post the result to the page. If you can't, say so in one line and give them the command to type.\n")
+    with LOCK:
+        m.update(output="Sent to Claude.", code=0, prompt=prompt, state="ready")
+
+
 def run_command(m):
     """Run a command typed as `!cmd` in the chat, then hand the result to Claude like any other message."""
+    if SLASH_RE.match(m["text"]):
+        return run_slash(m)
     try:
         p = subprocess.run([os.environ.get("SHELL", "/bin/zsh"), "-lc", m["text"]], cwd=os.path.expanduser("~"),
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

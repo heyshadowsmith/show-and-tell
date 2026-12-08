@@ -54,6 +54,12 @@ Don't poll it.
   block in one of your replies.
   Its `prompt.md` has the command, exit code and output. It has already run, so
   don't run it again. Just reply briefly (for example, what the output means).
+- A one-line `/cost` code block gets a play button too: the page answers it itself
+  (`scripts/session_cost.py` prices this session's transcript). Any command you
+  can't run for the user (another slash command such as `/model`, an interactive
+  login) goes in the chat alone in a code block, so they can copy it. A shell
+  command they could run themselves always goes in a `!` block, so it has a play
+  button: never make them copy a command the page can run.
 - Exit code 2 means the conversation ended (the user closed the tab, or
   `--end` was run). The session's recordings are already deleted.
   Stop listening.
