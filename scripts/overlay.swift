@@ -1,0 +1,269 @@
+// Show and tell overlay: runs only while a clip is recording.
+//
+// A transparent, click-through window over every screen that
+//   - draws a ripple where you click, and a ring where you hold the pointer still,
+//   - lets you draw on the screen: Option-D to start, drag to draw, Option-D to finish,
+//   - turns Option-R into "send the clip" from any app.
+// Everything it draws is part of the screen, so it ends up in the recording.
+// It prints one JSON line per event (click, dwell, draw, send) to stdout, and
+// exits when stdin closes. No Accessibility permission is needed: clicks come
+// from a global mouse monitor and the hotkeys from RegisterEventHotKey.
+//
+// Build: swiftc -O overlay.swift -o overlay
+import Cocoa
+import Carbon.HIToolbox
+
+let lime = NSColor(srgbRed: 0xc4 / 255.0, green: 0xf1 / 255.0, blue: 0x41 / 255.0, alpha: 1)
+
+func emit(_ fields: [String: Any]) {
+    var d = fields
+    d["t"] = Date().timeIntervalSince1970
+    if let data = try? JSONSerialization.data(withJSONObject: d), let s = String(data: data, encoding: .utf8) {
+        print(s)
+        fflush(stdout)
+    }
+}
+
+/// Where a global point (bottom-left origin) is, as fractions of its screen (top-left origin).
+func locate(_ p: NSPoint) -> [String: Any] {
+    let screens = NSScreen.screens
+    let i = screens.firstIndex { NSMouseInRect(p, $0.frame, false) } ?? 0
+    let f = screens[i].frame
+    let r = { (v: CGFloat) in Double((v * 10000).rounded() / 10000) }
+    return ["screen": i, "x": r((p.x - f.minX) / f.width), "y": r(1 - (p.y - f.minY) / f.height)]
+}
+
+struct Ripple { let at: NSPoint; let start: TimeInterval }
+struct Stroke { var points: [NSPoint] }
+
+final class Ctl {
+    static let shared = Ctl()
+    var views: [OverlayView] = []
+    var panels: [NSPanel] = []
+    var ripples: [Ripple] = []
+    var strokes: [Stroke] = []
+    var drawing = false
+    var fadeStart: TimeInterval? = nil   // strokes fade out after drawing ends
+    var dwellAt: NSPoint? = nil
+    var dwellShownAt: TimeInterval = 0
+    var lastPos = NSEvent.mouseLocation
+    var stillSince = Date().timeIntervalSince1970
+    var moved = false
+    var dwellDone = false
+
+    static let rippleLife = 0.6, dwellAfter = 0.9, dwellLife = 2.6, strokeHold = 2.5, strokeFade = 1.0
+
+    var now: TimeInterval { Date().timeIntervalSince1970 }
+
+    func setup() {
+        for screen in NSScreen.screens {
+            let p = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.level = .screenSaver
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.setFrame(screen.frame, display: false)
+            let v = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            p.contentView = v
+            p.orderFrontRegardless()
+            panels.append(p)
+            views.append(v)
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { e in
+            let p = NSEvent.mouseLocation
+            self.ripples.append(Ripple(at: p, start: self.now))
+            emit(["type": "click", "button": e.type == .rightMouseDown ? "right" : "left"].merging(locate(p)) { a, _ in a })
+            self.resetDwell(p)
+        }
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in self.tick() }
+    }
+
+    func resetDwell(_ p: NSPoint) {
+        lastPos = p
+        stillSince = now
+        dwellAt = nil
+        dwellDone = false
+    }
+
+    func tick() {
+        let t = now
+        let p = NSEvent.mouseLocation
+        if hypot(p.x - lastPos.x, p.y - lastPos.y) > 6 {
+            moved = true
+            resetDwell(p)
+        } else if moved && !drawing && !dwellDone && t - stillSince > Ctl.dwellAfter {
+            dwellDone = true
+            dwellAt = p
+            dwellShownAt = t
+            emit(["type": "dwell"].merging(locate(p)) { a, _ in a })
+        }
+        ripples.removeAll { t - $0.start > Ctl.rippleLife }
+        if dwellAt != nil && t - dwellShownAt > Ctl.dwellLife { dwellAt = nil }
+        if let f = fadeStart, t - f > Ctl.strokeHold + Ctl.strokeFade {
+            strokes.removeAll()
+            fadeStart = nil
+        }
+        let busy = !ripples.isEmpty || dwellAt != nil || !strokes.isEmpty || drawing
+        if busy || views.contains(where: { $0.dirty }) {
+            for v in views { v.dirty = busy; v.needsDisplay = true }
+        }
+    }
+
+    func toggleDrawing() {
+        drawing.toggle()
+        if drawing {
+            strokes.removeAll()
+            fadeStart = nil
+            dwellAt = nil
+            NSCursor.crosshair.push()
+        } else {
+            NSCursor.pop()
+            let pts = strokes.flatMap { $0.points }
+            if !pts.isEmpty {
+                let minX = pts.map(\.x).min()!, maxX = pts.map(\.x).max()!
+                let minY = pts.map(\.y).min()!, maxY = pts.map(\.y).max()!
+                var ev: [String: Any] = ["type": "draw", "strokes": strokes.count]
+                let a = locate(NSPoint(x: minX, y: maxY)), b = locate(NSPoint(x: maxX, y: minY))
+                ev["screen"] = a["screen"]
+                ev["x"] = a["x"]; ev["y"] = a["y"]; ev["x2"] = b["x"]; ev["y2"] = b["y"]
+                emit(ev)
+                fadeStart = now
+            }
+        }
+        for p in panels { p.ignoresMouseEvents = !drawing }
+    }
+
+    func hotkey(_ id: UInt32) {
+        if id == 1 { toggleDrawing() }
+        if id == 2 {
+            if drawing { toggleDrawing() }
+            emit(["type": "send"])
+        }
+    }
+}
+
+final class OverlayView: NSView {
+    var dirty = false
+    override var isFlipped: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    func global(_ e: NSEvent) -> NSPoint {
+        let o = window?.frame.origin ?? .zero
+        return NSPoint(x: e.locationInWindow.x + o.x, y: e.locationInWindow.y + o.y)
+    }
+    func local(_ p: NSPoint) -> NSPoint {
+        let o = window?.frame.origin ?? .zero
+        return NSPoint(x: p.x - o.x, y: p.y - o.y)
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        guard Ctl.shared.drawing else { return }
+        Ctl.shared.strokes.append(Stroke(points: [global(e)]))
+    }
+    override func mouseDragged(with e: NSEvent) {
+        guard Ctl.shared.drawing, !Ctl.shared.strokes.isEmpty else { return }
+        Ctl.shared.strokes[Ctl.shared.strokes.count - 1].points.append(global(e))
+    }
+    override func rightMouseDown(with e: NSEvent) {
+        if Ctl.shared.drawing { Ctl.shared.strokes.removeAll() }  // right-click clears while drawing
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.set()
+        dirtyRect.fill()
+        let c = Ctl.shared, t = c.now
+
+        if c.drawing {
+            // A faint tint and a label, so it's obvious you're in drawing mode.
+            NSColor(white: 0, alpha: 0.08).setFill()
+            bounds.fill()
+            let label = "Drawing  ·  drag to draw  ·  right-click clears  ·  ⌥D when done" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.black]
+            let size = label.size(withAttributes: attrs)
+            let pill = NSRect(x: bounds.midX - size.width / 2 - 16, y: bounds.maxY - 64, width: size.width + 32, height: size.height + 14)
+            lime.setFill()
+            NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+            label.draw(at: NSPoint(x: pill.minX + 16, y: pill.minY + 7), withAttributes: attrs)
+        }
+
+        var alpha: CGFloat = 1
+        if let f = c.fadeStart, t - f > Ctl.strokeHold {
+            alpha = max(0, 1 - CGFloat((t - f - Ctl.strokeHold) / Ctl.strokeFade))
+        }
+        for s in c.strokes where !s.points.isEmpty {
+            let path = NSBezierPath()
+            path.lineWidth = 6
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.move(to: local(s.points[0]))
+            if s.points.count == 1 { path.line(to: local(s.points[0]).applying(.init(translationX: 0.1, y: 0))) }
+            for p in s.points.dropFirst() { path.line(to: local(p)) }
+            NSColor(white: 0, alpha: 0.45 * alpha).setStroke()
+            let shadow = path.copy() as! NSBezierPath
+            shadow.lineWidth = 10
+            shadow.stroke()
+            lime.withAlphaComponent(alpha).setStroke()
+            path.stroke()
+        }
+
+        for r in c.ripples {
+            let k = CGFloat((t - r.start) / Ctl.rippleLife)
+            let p = local(r.at), rad = 10 + 30 * k
+            let ring = NSBezierPath(ovalIn: NSRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2))
+            ring.lineWidth = 4
+            lime.withAlphaComponent(1 - k).setStroke()
+            ring.stroke()
+            lime.withAlphaComponent(0.9 * (1 - k)).setFill()
+            NSBezierPath(ovalIn: NSRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)).fill()
+        }
+
+        if let d = c.dwellAt {
+            let age = t - c.dwellShownAt
+            let a = CGFloat(min(1, age / 0.2) * max(0, min(1, (Ctl.dwellLife - age) / 0.5)))
+            let p = local(d), rad: CGFloat = 26 + 3 * CGFloat(sin(age * 6))
+            let ring = NSBezierPath(ovalIn: NSRect(x: p.x - rad, y: p.y - rad, width: rad * 2, height: rad * 2))
+            ring.lineWidth = 4
+            NSColor(white: 0, alpha: 0.4 * a).setStroke()
+            let outline = ring.copy() as! NSBezierPath
+            outline.lineWidth = 8
+            outline.stroke()
+            lime.withAlphaComponent(a).setStroke()
+            ring.stroke()
+        }
+    }
+}
+
+// ---- hotkeys (Option-D draw, Option-R send). No Accessibility permission needed.
+var hotKeyRefs: [EventHotKeyRef?] = []
+func registerHotKey(_ keyCode: Int, id: UInt32) {
+    var ref: EventHotKeyRef?
+    let hkID = EventHotKeyID(signature: OSType(0x5348_5754), id: id)  // 'SHWT'
+    RegisterEventHotKey(UInt32(keyCode), UInt32(optionKey), hkID, GetApplicationEventTarget(), 0, &ref)
+    hotKeyRefs.append(ref)
+}
+var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
+    var hk = EventHotKeyID()
+    GetEventParameter(ev, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                      nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+    DispatchQueue.main.async { Ctl.shared.hotkey(hk.id) }
+    return noErr
+}, 1, &spec, nil, nil)
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+registerHotKey(kVK_ANSI_D, id: 1)
+registerHotKey(kVK_ANSI_R, id: 2)
+Ctl.shared.setup()
+
+// Quit when the recorder closes our stdin (clip sent, discarded, or the server died).
+DispatchQueue.global().async {
+    while readLine() != nil {}
+    DispatchQueue.main.async { exit(0) }
+}
+emit(["type": "ready", "screens": NSScreen.screens.map { ["w": $0.frame.width, "h": $0.frame.height] }])
+app.run()

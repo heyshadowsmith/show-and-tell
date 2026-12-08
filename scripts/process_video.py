@@ -8,6 +8,11 @@ prompt.md that interleaves the transcript with the screenshots by time.
 Usage:
   process_video.py VIDEO [--out DIR] [--audio FILE] [--mask x,y,w,h]
                          [--threshold 0.02] [--model base] [--no-transcript]
+                         [--events events.jsonl --t0 EPOCH]
+
+--events takes the overlay's clicks, pointing and drawings (record.py passes
+it): each one gets its own screenshot and a line in the timeline saying where
+on that screenshot it happened.
 
 Output (in --out, default: <video name>_prompt/ next to the video):
   frames/NNNN_MMmSSs.jpg   screenshots
@@ -129,6 +134,54 @@ def detect_changes(path, threshold, mask):
     return kept
 
 
+EVENT_SHOT_DELAY = {"click": 0.25, "dwell": 0.35, "draw": 0.1}  # when the overlay's mark is clearly visible
+
+
+def load_events(path, t0, duration):
+    """Overlay events with t in seconds from the start of the video."""
+    events = []
+    with open(path) as f:
+        for line in f:
+            try:
+                ev = json.loads(line)
+                ev["t"] = float(ev["t"]) - t0
+            except (ValueError, KeyError, TypeError):
+                continue
+            # Drop the click on "Send to Claude" at the very end, and anything outside the video.
+            if 0 <= ev["t"] <= duration - 0.6:
+                events.append(ev)
+    return sorted(events, key=lambda e: e["t"])
+
+
+def merge_times(change_times, events, duration):
+    """Screenshot times: one per event, plus the screen-change ones that aren't right next to an event."""
+    shots = [(min(e["t"] + EVENT_SHOT_DELAY.get(e["type"], 0.2), max(0.0, duration - 0.1)), True) for e in events]
+    shots += [(t, False) for t in change_times]
+    shots.sort()
+    kept = []
+    for t, is_event in shots:
+        if kept and t - kept[-1][0] < 0.6:
+            if is_event and not kept[-1][1]:
+                kept[-1] = (t, True)  # an event screenshot beats a nearby change screenshot
+            continue
+        kept.append((t, is_event))
+    return [t for t, _ in kept]
+
+
+def describe(ev, w, h):
+    px = lambda fx, fy: f"({round(fx * w)}, {round(fy * h)})"
+    if ev["type"] == "click":
+        what = "Right-clicked" if ev.get("button") == "right" else "Clicked"
+        return f"**{what}** at {px(ev['x'], ev['y'])} (ripple on the screenshot)"
+    if ev["type"] == "dwell":
+        return f"**Pointed** at {px(ev['x'], ev['y'])} (held the pointer still; ring on the screenshot)"
+    if ev["type"] == "draw":
+        n = ev.get("strokes", 1)
+        return (f"**Drew on the screen** ({n} stroke{'s' if n != 1 else ''}) in the box "
+                f"{px(ev['x'], ev['y'])} to {px(ev['x2'], ev['y2'])}; the drawing is visible on the screenshot")
+    return ev["type"]
+
+
 def fmt_ts(t):
     t = int(round(t))
     h, rem = divmod(t, 3600)
@@ -162,9 +215,9 @@ def transcribe(audio_source, model_name, language):
     return out, info.language
 
 
-def write_prompt(out_dir, source, duration, frames, segments, transcript_note):
+def write_prompt(out_dir, source, duration, frames, segments, transcript_note, events=(), shot_size=(0, 0)):
     lines = [
-        "# Video prompt",
+        "# Show and tell clip",
         "",
         f"Source: `{source}`  ",
         f"Length: {fmt_ts(duration)} · {len(frames)} screenshots · {len(segments)} transcript segments",
@@ -174,23 +227,35 @@ def write_prompt(out_dir, source, duration, frames, segments, transcript_note):
         "screen was showing. Read every screenshot before answering.",
         "",
     ]
+    if events:
+        lines += [f"Pointer lines (**Clicked**, **Pointed**, **Drew**) give pixel positions on the "
+                  f"{shot_size[0]}x{shot_size[1]} screenshot they appear under. When the user says \"this\" or "
+                  "\"here\", the nearest pointer line usually shows what they meant.", ""]
     if transcript_note:
         lines += [f"> {transcript_note}", ""]
     lines += ["## Timeline", ""]
 
-    seg_i = 0
+    seg_i = ev_i = 0
+    events = list(events)
     # Speech before the first screenshot goes with the first screenshot.
     for i, fr in enumerate(frames):
         end = frames[i + 1]["time"] if i + 1 < len(frames) else float("inf")
+        # An event belongs to the screenshot taken for it, just after it happened.
+        ev_end = end - max(EVENT_SHOT_DELAY.values()) - 0.05 if i + 1 < len(frames) else float("inf")
         abs_path = os.path.join(out_dir, fr["file"])
         lines += [f"### [{fr['timestamp']}] Screenshot {fr['index']}", "", f"![Screenshot {fr['index']}]({fr['file']})  ",
                   f"`{abs_path}`", ""]
         said = []
         while seg_i < len(segments) and (segments[seg_i]["start"] < end):
             s = segments[seg_i]
-            said.append(f"> [{fmt_ts(s['start'])}] {s['text']}")
+            said.append((s["start"], f"> [{fmt_ts(s['start'])}] {s['text']}"))
             seg_i += 1
-        lines += (said if said else ["_(nothing said)_"]) + [""]
+        while ev_i < len(events) and events[ev_i]["t"] < ev_end:
+            e = events[ev_i]
+            said.append((e["t"], f"> [{fmt_ts(e['t'])}] {describe(e, *shot_size)}"))
+            ev_i += 1
+        said.sort(key=lambda x: x[0])
+        lines += ([text for _, text in said] if said else ["_(nothing said)_"]) + [""]
 
     if segments:
         lines += ["## Full transcript", ""]
@@ -217,6 +282,8 @@ def main():
                     help="Whisper model: tiny, base, small, medium, large-v3 (default base)")
     ap.add_argument("--language", help="force a language code, e.g. en")
     ap.add_argument("--no-transcript", action="store_true")
+    ap.add_argument("--events", help="overlay events (JSON lines with t, type, x, y as screen fractions)")
+    ap.add_argument("--t0", type=float, help="Unix time the video started, to line up --events")
     args = ap.parse_args()
 
     for tool in ("ffmpeg", "ffprobe"):
@@ -232,6 +299,13 @@ def main():
     print(f"Video {vinfo.get('width')}x{vinfo.get('height')}, {fmt_ts(duration)}", file=sys.stderr)
 
     times = detect_changes(video, args.threshold, build_mask(args.mask))
+    events = []
+    if args.events and args.t0 and os.path.exists(args.events):
+        events = load_events(args.events, args.t0, duration)
+        times = merge_times(times, events, duration)
+    vw, vh = int(vinfo.get("width") or 0), int(vinfo.get("height") or 0)
+    sw = min(args.max_width, vw) if vw else 0
+    shot_size = (sw, int(round(vh * sw / vw / 2) * 2) if vw else 0)
     frames = extract_frames(video, times, os.path.join(out_dir, "frames"), args.max_width)
     with open(os.path.join(out_dir, "frames.json"), "w") as f:
         json.dump(frames, f, indent=1)
@@ -250,7 +324,7 @@ def main():
         if not segments:
             note = "No speech was detected in the audio."
 
-    prompt = write_prompt(out_dir, video, duration, frames, segments, note)
+    prompt = write_prompt(out_dir, video, duration, frames, segments, note, events, shot_size)
     print(prompt)
 
 

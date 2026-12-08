@@ -1,8 +1,8 @@
-# video-prompt
+# show-and-tell
 
 A Claude Code skill that turns a screen recording into a prompt.
 
-Record your screen and webcam in the browser (or use any existing `.mp4`), and the
+Record your screen and voice in the browser (or use any existing `.mp4`), and the
 skill gives Claude Code:
 
 - a screenshot each time the screen changes and settles
@@ -14,15 +14,15 @@ It's good for showing Claude a bug, walking through a design, or explaining a ta
 ## Install
 
 ```bash
-git clone https://github.com/heyshadowsmith/video-prompting ~/.claude/skills/video-prompt
-bash ~/.claude/skills/video-prompt/scripts/setup.sh   # ffmpeg + faster-whisper
+git clone https://github.com/heyshadowsmith/show-and-tell ~/.claude/skills/show-and-tell
+bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg + faster-whisper
 ```
 
 ## Use
 
 In Claude Code:
 
-- "record a video prompt" opens the recorder. Click **Stop and send to Claude** when you're done.
+- "show and tell" (or "record a video prompt") opens the recorder. Click **Stop and send to Claude** when you're done.
 - "use this video as a prompt: ~/Desktop/bug.mp4" processes an existing file.
 
 Or run the scripts directly:

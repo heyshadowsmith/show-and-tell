@@ -1,9 +1,9 @@
 ---
-name: video-prompt
-description: Record the user's screen and webcam (or take an existing .mp4/.mov/.webm), then turn it into a prompt of screenshots taken whenever the screen changes plus a timestamped Whisper transcript. Use when the user says "record a video prompt", "let me show you", "I'll record my screen", or gives a screen recording to work from.
+name: show-and-tell
+description: Record the user's screen and voice, with clicks, pointing and on-screen drawing marked (or take an existing .mp4/.mov/.webm), then turn it into a prompt of screenshots taken whenever the screen changes plus a timestamped Whisper transcript. Use when the user says "show and tell", "record a video prompt", "let me show you", "I'll record my screen", or gives a screen recording to work from.
 ---
 
-# Video prompt
+# Show and tell
 
 Turns a screen recording into something you can read: a screenshot each time the
 screen changes, and a transcript of what the user said, interleaved by time in
@@ -11,42 +11,75 @@ screen changes, and a transcript of what the user said, interleaved by time in
 explaining a task out loud.
 
 All paths below are relative to this skill's folder (normally
-`~/.claude/skills/video-prompt`). Use absolute paths when you run them.
+`~/.claude/skills/show-and-tell`). Use absolute paths when you run them.
 
 ## 1. First run only: setup
 
 If `~/.video-prompt/venv/bin/python` does not exist, run:
 
 ```bash
-bash ~/.claude/skills/video-prompt/scripts/setup.sh
+bash ~/.claude/skills/show-and-tell/scripts/setup.sh
 ```
 
 It installs ffmpeg (via Homebrew) if missing and creates a venv with
 faster-whisper. The first transcription also downloads the Whisper model
 (about 150 MB for `base`). See `references/setup.md` if something fails.
 
-## 2a. Recording a new video
+## 2a. A video conversation (recording)
 
-Run the recorder **in the background** (it waits for as long as the user
-records, which can be longer than a foreground command is allowed to run):
+The recorder is a page that stays open for the whole conversation: a recorder
+on the left, a chat thread on the right. The user's messages are clips (or
+typed text), and **your replies go into the same thread**, so they never have
+to switch back to the terminal.
+
+Each turn, run this **in the background** (it waits as long as the user takes):
 
 ```bash
-python3 ~/.claude/skills/video-prompt/scripts/record.py
+python3 ~/.claude/skills/show-and-tell/scripts/record.py
 ```
 
-It opens a recorder page in the browser. Tell the user, in one or two lines:
-pick a screen, click Start, talk through what they want, and click
-**Stop and send to Claude** when done. Then wait for the background command
-to finish. Don't poll it in a loop.
+The first run starts the session and opens the page. Later runs reuse it (and
+reopen the tab only if it was closed). Tell the user once, in one or two lines:
+share a screen, click **Record a clip** (or ⌥R), talk, click **Send to Claude**.
+While a clip records, a small native overlay marks clicks and pointing, ⌥D
+draws on the screen in any app, and ⌥R sends the clip from any app. They can
+also type in the chat. Then wait for the background command to finish.
+Don't poll it.
 
-- The last line of its output is the path to `prompt.md`.
-- Exit code 2 means the user clicked Cancel. Ask what they want to do instead.
-- Recordings are saved in `~/video-prompts/<date_time>/`.
+- It prints one `prompt.md` path per line, oldest first (usually just one).
+- Exit code 2 means the conversation ended (the user closed the tab, or
+  `--end` was run). The session's recordings are already deleted.
+  Stop listening.
+
+While you work, show progress in the page (it appears under "Claude is working"):
+
+```bash
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --status "Editing the sidebar styles"
+```
+
+When you're done, **post your reply to the page**, then immediately start the
+next background `record.py` so you're listening again:
+
+```bash
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --reply - <<'MD'
+Fixed the padding in `sidebar.css`. Record another clip if it still looks off.
+MD
+```
+
+The page (`recorder/index.html`) updates itself when you edit it: changes only
+inside its `<style>` block are applied in place, and any other change reloads
+the page once no clip is recording. A reload stops the screen share, so the
+user has to share again. Changes to `record.py` need a new session.
+
+Replies support a small Markdown subset (paragraphs, lists, headings, `code`,
+code blocks, **bold**, links). Keep them short and conversational, the way
+you'd answer in chat. Also give the same summary in the terminal. To end the
+conversation yourself: `record.py --end`.
 
 ## 2b. Using an existing video
 
 ```bash
-~/.video-prompt/venv/bin/python ~/.claude/skills/video-prompt/scripts/process_video.py "/path/to/video.mp4"
+~/.video-prompt/venv/bin/python ~/.claude/skills/show-and-tell/scripts/process_video.py "/path/to/video.mp4"
 ```
 
 The output goes to `<video>_prompt/` next to the video, and the last line printed is the
@@ -61,8 +94,8 @@ Useful options (run with `--help` for all of them):
 - `--model small` gives a more accurate transcript, but is slower.
 - `--language en` skips language detection.
 
-With `record.py`, pass the same options after `--`, e.g.
-`record.py -- --model small`.
+With `record.py`, pass the same options after `--` on the run that starts the
+session, e.g. `record.py -- --model small`.
 
 ## 3. Reading the result
 
@@ -70,13 +103,17 @@ With `record.py`, pass the same options after `--`, e.g.
    path of a screenshot, followed by the speech while that screen was up.
 2. **Read every screenshot file** with the Read tool. The transcript alone
    often says "this" or "here", and the screenshot shows what that means.
+   Lines marked **Clicked**, **Pointed** or **Drew** come from the overlay:
+   each has its own screenshot with a lime ripple, ring or drawing on it, plus
+   pixel positions on that screenshot. Use them to resolve "this".
    For more than about 40 screenshots, read the ones the speech refers to first,
    then skim the rest.
 3. Treat the transcript as the user's request, in their own words. Whisper
    makes mistakes with names and code identifiers, so check unusual words
    against what's visible on screen.
 4. Briefly say what you understood (the goal, and the key moments with
-   timestamps), then do the task. If the request is ambiguous, ask about the
+   timestamps), then do the task. In a video conversation, post that summary
+   with `--reply` too. If the request is ambiguous, ask about the
    specific moment, e.g. "At 01:12 you pointed at the sidebar. Did you mean
    the padding or the colour?"
 
@@ -85,3 +122,17 @@ If there are too few screenshots (something important was skipped), re-run
 `--threshold` and `--out` set to a new folder.
 
 See `references/output-format.md` for the files that are produced.
+
+## 4. Clean up
+
+The user doesn't want recordings or screenshots kept.
+
+- Video conversation: the whole session folder (`~/video-prompts/<date_time>/`)
+  is deleted automatically when the conversation ends (you run `record.py --end`, or the user closes the page). Don't
+  delete clip folders mid-conversation: the thread plays them back.
+- Existing video: once you've read everything, `rm -rf "<video>_prompt"`.
+  **Never delete the user's own video file.** Tell the user in one line that
+  it was deleted.
+
+Skip clean-up only if the user asks to keep things (start the conversation
+with `record.py --keep`).

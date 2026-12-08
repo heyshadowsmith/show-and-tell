@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
-"""Open the webcam + screen recorder in the browser, then turn the recording
-into a Claude prompt.
+"""A video conversation with Claude Code in the browser.
 
-Usage:
-  record.py [--out-root ~/video-prompts] [--port 0] [--no-open] [-- extra process_video.py args]
+The recorder page stays open for the whole conversation: the user's messages
+are screen clips with voice (or typed text) in a chat thread, and Claude's
+replies are posted into the same thread. While a clip records, a small native
+overlay (overlay.swift) marks clicks and pointing, lets the user draw on screen
+(Option-D), and sends the clip from any app (Option-R).
 
-Blocks until the recording is processed, then prints the path to prompt.md
-as the last line of output. Exit code 2 means the user cancelled.
+Usage (Claude Code runs these):
+  record.py [--no-open] [-- extra process_video.py args]
+      Start the session if needed (opening the page), then wait for the user's
+      next message. Prints one prompt.md path per line, oldest first.
+      Exit code 2: the user ended the conversation (or closed the page for good).
+  record.py --reply "markdown"     Post a reply into the thread ("-" reads stdin).
+  record.py --status "text"        Show what you're doing under "Claude is working".
+  record.py --end                  End the session and delete its recordings.
 
-What it saves in <out-root>/<YYYY-MM-DD_HHMMSS>/:
-  screen.webm / cam.webm   raw browser recordings
-  recording.mp4            screen with a round webcam bubble, plus your mic
-  screen.mp4               screen only (used for screenshots, no bubble)
+Each session lives in <out-root>/<YYYY-MM-DD_HHMMSS>/msg-NN/ and is deleted when
+it ends, unless --keep was given when it started. Per clip:
+  screen.webm / mic.webm   raw browser recordings
+  events.jsonl             clicks, pointing and drawings from the overlay
+  recording.mp4            screen plus audio (played back in the thread)
+  screen.mp4               screen only (used for screenshots)
   frames/, transcript.json, prompt.md   from process_video.py
 """
 import argparse
@@ -19,25 +29,65 @@ import datetime
 import http.server
 import json
 import os
+import queue
 import shutil
 import subprocess
 import sys
 import threading
+import time
+import urllib.error
+import urllib.request
 import webbrowser
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
 VENV_PY = os.path.expanduser("~/.video-prompt/venv/bin/python")
+HOME_DIR = os.path.expanduser("~/.video-prompt")
+SETTINGS_PATH = os.path.join(HOME_DIR, "settings.json")
+SESSION_PATH = os.path.join(HOME_DIR, "session.json")
+SETTING_KEYS = ("mic", "sys")  # the page's Microphone and Computer audio switches
+OVERLAY_SRC = os.path.join(HERE, "overlay.swift")
+OVERLAY_BIN = os.path.join(HOME_DIR, "bin", "overlay")
+PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been seen for this long
+CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
-STATE = {"state": "recording", "prompt": None, "error": None, "log": []}
+LOCK = threading.Lock()
+S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "claude_seen": 0.0, "next_id": 1}
 CTX = {}
+WORK = queue.Queue()
 
 
 def log(msg):
-    print(msg, file=sys.stderr, flush=True)
-    STATE["log"].append(msg)
+    print(time.strftime("%H:%M:%S ") + msg, file=sys.stderr, flush=True)
 
+
+# ---------------------------------------------------------------- settings
+
+def load_settings():
+    try:
+        with open(SETTINGS_PATH) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: data[k] for k in SETTING_KEYS if isinstance(data.get(k), bool)}
+
+
+def save_settings(body):
+    data = json.loads(body or b"{}")
+    clean = {k: data[k] for k in SETTING_KEYS if isinstance(data.get(k), bool)}
+    write_json(SETTINGS_PATH, load_settings() | clean)
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- processing
 
 def probe_streams(path):
     if not os.path.exists(path) or os.path.getsize(path) == 0:
@@ -51,30 +101,16 @@ def probe_streams(path):
 
 
 def compose(out_dir):
-    """Build recording.mp4 (screen + webcam bubble + audio) and screen.mp4 (screen only)."""
+    """Build recording.mp4 (screen + audio, for playback) and screen.mp4 (screen only, for screenshots)."""
     screen = os.path.join(out_dir, "screen.webm")
-    cam = os.path.join(out_dir, "cam.webm")
-    s_streams, c_streams = probe_streams(screen), probe_streams(cam)
+    mic = os.path.join(out_dir, "mic.webm")
+    s_streams, m_streams = probe_streams(screen), probe_streams(mic)
     if "video" not in s_streams:
         raise RuntimeError("The screen recording is empty. Was screen sharing stopped before recording started?")
 
-    inputs = ["-i", screen]
-    if c_streams:
-        inputs += ["-i", cam]
-    screen_v = "[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
-    filters = [screen_v + ",split=2[scr][scr2]"]
-    if "video" in c_streams:
-        filters.append(
-            "[1:v]crop='min(iw,ih)':'min(iw,ih)',scale=260:260,format=yuva420p,"
-            "geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='if(lte(hypot(X-W/2,Y-H/2),W/2-1),255,0)'[bubble]")
-        filters.append("[scr][bubble]overlay=W-w-32:H-h-32:shortest=0:eof_action=pass[vout]")
-    else:
-        filters.append("[scr]null[vout]")
-    audio = []
-    if "audio" in s_streams:
-        audio.append("[0:a]")
-    if "audio" in c_streams:
-        audio.append("[1:a]")
+    inputs = ["-i", screen] + (["-i", mic] if "audio" in m_streams else [])
+    filters = ["[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,split=2[vout][scr2]"]
+    audio = (["[0:a]"] if "audio" in s_streams else []) + (["[1:a]"] if "audio" in m_streams else [])
     if len(audio) == 2:
         filters.append("[0:a][1:a]amix=inputs=2:duration=longest:normalize=0[aout]")
         amap = ["-map", "[aout]"]
@@ -89,116 +125,533 @@ def compose(out_dir):
            + ["-map", "[vout]"] + amap + enc + (["-c:a", "aac", "-b:a", "128k"] if amap else [])
            + ["-movflags", "+faststart", os.path.join(out_dir, "recording.mp4")]
            + ["-map", "[scr2]"] + enc + ["-an", os.path.join(out_dir, "screen.mp4")])
-    log("Combining screen and webcam into recording.mp4...")
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError("ffmpeg failed: " + res.stderr[-1500:])
     return bool(amap)
 
 
-def process(out_dir, extra_args):
+# ---------------------------------------------------------------- overlay
+
+def build_overlay():
+    """Compile overlay.swift once (and again when it changes). Without it, clips still work."""
+    if sys.platform != "darwin" or not shutil.which("swiftc"):
+        return
     try:
-        STATE["state"] = "processing"
+        if os.path.exists(OVERLAY_BIN) and os.path.getmtime(OVERLAY_BIN) >= os.path.getmtime(OVERLAY_SRC):
+            return
+        os.makedirs(os.path.dirname(OVERLAY_BIN), exist_ok=True)
+        log("Building the overlay (clicks, pointing, drawing)...")
+        res = subprocess.run(["swiftc", "-O", OVERLAY_SRC, "-o", OVERLAY_BIN + ".tmp"], capture_output=True, text=True)
+        if res.returncode == 0:
+            os.replace(OVERLAY_BIN + ".tmp", OVERLAY_BIN)
+            log("Overlay ready.")
+        else:
+            log("Overlay build failed; clips will work without it.\n" + res.stderr[-1500:])
+    except OSError as e:
+        log(f"Overlay unavailable: {e}")
+
+
+def start_overlay(m):
+    if not os.path.exists(OVERLAY_BIN):
+        return
+    try:
+        proc = subprocess.Popen([OVERLAY_BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+    except OSError as e:
+        log(f"Overlay didn't start: {e}")
+        return
+    m["_overlay"] = proc
+
+    def read():
+        with open(os.path.join(m["dir"], "events.jsonl"), "a") as f:
+            for line in proc.stdout:
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("type") == "send":
+                    update(m["id"], stop=True)  # the page sees this and sends the clip
+                    continue
+                if ev.get("type") in ("click", "dwell", "draw"):
+                    f.write(json.dumps(ev) + "\n")
+                    f.flush()
+    threading.Thread(target=read, daemon=True).start()
+
+
+def stop_overlay(m):
+    proc = m.pop("_overlay", None)
+    if proc and proc.poll() is None:
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+
+
+def update(mid, **fields):
+    with LOCK:
+        for m in S["messages"]:
+            if m["id"] == mid:
+                m.update(fields)
+                return m
+
+
+def process_clip(m):
+    out_dir = m["dir"]
+    try:
+        update(m["id"], state="processing", step="Combining screen and audio")
         has_audio = compose(out_dir)
+        update(m["id"], step="Finding screenshots and transcribing")
         py = VENV_PY if os.path.exists(VENV_PY) else sys.executable
         cmd = [py, os.path.join(HERE, "process_video.py"), os.path.join(out_dir, "screen.mp4"), "--out", out_dir]
         if has_audio:
             cmd += ["--audio", os.path.join(out_dir, "recording.mp4")]
-        cmd += extra_args
-        log("Finding screenshots and transcribing...")
+        events = os.path.join(out_dir, "events.jsonl")
+        if m.get("t0") and m.get("surface") == "monitor" and os.path.exists(events):
+            cmd += ["--events", events, "--t0", str(m["t0"])]
+        cmd += CTX["extra"]
         res = subprocess.run(cmd, capture_output=True, text=True)
-        for line in res.stderr.splitlines():
-            log(line)
         if res.returncode != 0:
             raise RuntimeError(res.stderr[-1500:] or "process_video.py failed")
-        STATE["prompt"] = res.stdout.strip().splitlines()[-1]
-        STATE["state"] = "done"
-    except Exception as e:  # report to the page and the terminal
-        STATE["error"] = str(e)
-        STATE["state"] = "error"
-        log("ERROR: " + str(e))
-    finally:
-        threading.Timer(3.0, CTX["server"].shutdown).start()
+        prompt = res.stdout.strip().splitlines()[-1]
+        segments, frames = [], []
+        try:
+            with open(os.path.join(out_dir, "transcript.json")) as f:
+                segments = [{"start": s["start"], "text": s["text"].strip()} for s in json.load(f)["segments"]]
+            with open(os.path.join(out_dir, "frames.json")) as f:
+                frames = json.load(f)
+        except (OSError, ValueError, KeyError):
+            pass
+        thumb = os.path.join(out_dir, frames[len(frames) // 2]["file"]) if frames else None
+        update(m["id"], state="ready", step="", prompt=prompt, transcript=segments, shots=len(frames), thumb=thumb)
+        log(f"Message {m['id']} ready: {prompt}")
+    except Exception as e:  # shown in the thread
+        update(m["id"], state="error", step="", error=str(e))
+        log(f"Message {m['id']} failed: {e}")
 
+
+def worker():
+    while True:
+        m = WORK.get()
+        if m is None:
+            return
+        process_clip(m)
+
+
+def new_message(**fields):
+    """Create a user message with its own folder. Call with LOCK held."""
+    mid = S["next_id"]
+    S["next_id"] += 1
+    d = os.path.join(CTX["dir"], f"msg-{mid:02d}")
+    os.makedirs(d, exist_ok=True)
+    m = {"id": mid, "role": "user", "dir": d, "created": time.time()} | fields
+    S["messages"].append(m)
+    return m
+
+
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop")
+
+
+def public_state():
+    msgs = []
+    for m in S["messages"]:
+        p = {k: m[k] for k in PUBLIC if k in m}
+        p["thumb"] = bool(m.get("thumb"))
+        p["video"] = m.get("kind") == "video" and m.get("state") in ("ready", "claimed", "answered")
+        msgs.append(p)
+    return {"messages": msgs, "status": S["status"], "ended": S["ended"],
+            "claudeListening": time.time() - S["claude_seen"] < 4}
+
+
+def end_session():
+    with LOCK:
+        if S["ended"]:
+            return
+        S["ended"] = True
+        for m in S["messages"]:
+            stop_overlay(m)
+    log("Conversation ended.")
+    threading.Timer(4.0, CTX["server"].shutdown).start()  # long enough for the page and `wait` to notice
+
+
+# ---------------------------------------------------------------- HTTP
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *a):
         pass
 
-    def _send(self, code, body, ctype="application/json"):
+    def _send(self, code, body, ctype="application/json", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _file(self, path, ctype):
+        """Serve a file, with Range support so <video> can seek."""
+        if not path or not os.path.exists(path):
+            return self._send(404, {"error": "not found"})
+        size = os.path.getsize(path)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range", "")
+        code = 200
+        if rng.startswith("bytes="):
+            a, _, b = rng[6:].split(",")[0].partition("-")
+            try:
+                if a:
+                    start, end = int(a), (int(b) if b else size - 1)
+                else:
+                    start = max(0, size - int(b))
+                end = min(end, size - 1)
+                code = 206
+            except ValueError:
+                pass
+        if start > end:
+            return self._send(416, b"", "text/plain", {"Content-Range": f"bytes */{size}"})
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if code == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 16, left))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+                left -= len(chunk)
+
+    def _msg(self, query):
+        try:
+            mid = int(parse_qs(query).get("id", [""])[0])
+        except ValueError:
+            return None
+        return next((m for m in S["messages"] if m["id"] == mid), None)
+
+    def do_HEAD(self):
+        self.do_GET()
 
     def do_GET(self):
-        path = urlparse(self.path).path
+        url = urlparse(self.path)
+        path = url.path
         if path in ("/", "/index.html"):
             with open(os.path.join(RECORDER_DIR, "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
-        if path == "/status":
-            return self._send(200, {k: STATE[k] for k in ("state", "prompt", "error")} | {"log": STATE["log"][-8:]})
+        if path == "/settings":
+            return self._send(200, load_settings())
+        if path == "/api/ping":
+            return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"]})
+        if path == "/api/state":
+            with LOCK:
+                S["page_seen"] = time.time()
+                S["page_left"] = None
+                return self._send(200, public_state())
+        if path in ("/media/thumb", "/media/video"):
+            m = self._msg(url.query)
+            if not m:
+                return self._send(404, {"error": "not found"})
+            if path == "/media/thumb":
+                return self._file(m.get("thumb"), "image/jpeg")
+            return self._file(os.path.join(m["dir"], "recording.mp4"), "video/mp4")
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
         url = urlparse(self.path)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
-        out_dir = CTX["out_dir"]
-        if url.path == "/chunk":
+        path = url.path
+        if path == "/settings":
+            try:
+                save_settings(body)
+            except (OSError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ok": True})
+        if path == "/api/bye":
+            # The page is closing (or reloading). The watchdog ends the session
+            # unless the page polls again within CLOSE_GRACE seconds.
+            with LOCK:
+                S["page_left"] = time.time()
+            return self._send(200, {"ok": True})
+        if S["ended"]:
+            return self._send(410, {"error": "conversation ended"})
+
+        # --- from the page
+        if path == "/api/clip":
+            with LOCK:
+                m = new_message(kind="video", state="recording")
+            start_overlay(m)
+            return self._send(200, {"id": m["id"], "overlay": "_overlay" in m})
+        if path == "/api/chunk":
             kind = parse_qs(url.query).get("kind", [""])[0]
-            if kind not in ("screen", "cam") or STATE["state"] != "recording":
+            m = self._msg(url.query)
+            if kind not in ("screen", "mic") or not m or m.get("state") != "recording":
                 return self._send(400, {"error": "bad chunk"})
-            with open(os.path.join(out_dir, f"{kind}.webm"), "ab") as f:
+            with open(os.path.join(m["dir"], f"{kind}.webm"), "ab") as f:
                 f.write(body)
             return self._send(200, {"ok": True})
-        if url.path == "/finish":
-            if STATE["state"] != "recording":
-                return self._send(409, {"error": "already finished"})
-            threading.Thread(target=process, args=(out_dir, CTX["extra"]), daemon=True).start()
+        if path == "/api/finish":
+            m = self._msg(url.query)
+            if not m or m.get("state") != "recording":
+                return self._send(409, {"error": "not recording"})
+            stop_overlay(m)
+            try:
+                info = json.loads(body or b"{}")
+                duration = float(info.get("duration") or 0)
+                t0 = float(info.get("t0") or 0)
+                surface = str(info.get("surface") or "")
+            except (ValueError, AttributeError, TypeError):
+                duration, t0, surface = 0, 0, ""
+            update(m["id"], state="queued", step="Waiting to process", duration=duration, t0=t0, surface=surface, stop=False)
+            WORK.put(m)
             return self._send(200, {"ok": True})
-        if url.path == "/cancel":
-            STATE["state"] = "cancelled"
-            threading.Timer(0.5, CTX["server"].shutdown).start()
+        if path == "/api/discard":
+            m = self._msg(url.query)
+            if m and m.get("state") == "recording":
+                stop_overlay(m)
+                with LOCK:
+                    S["messages"].remove(m)
+                shutil.rmtree(m["dir"], ignore_errors=True)
+            return self._send(200, {"ok": True})
+        if path == "/api/text":
+            text = (json.loads(body or b"{}").get("text") or "").strip()
+            if not text:
+                return self._send(400, {"error": "empty"})
+            with LOCK:
+                m = new_message(kind="text", state="ready", text=text)
+                prompt = os.path.join(m["dir"], "prompt.md")
+                with open(prompt, "w") as f:
+                    f.write("# Typed message\n\nThe user typed this in the video conversation page:\n\n"
+                            + "\n".join("> " + line for line in text.splitlines()) + "\n")
+                m["prompt"] = prompt
+            return self._send(200, {"id": m["id"]})
+        if path == "/api/end":
+            end_session()
+            return self._send(200, {"ok": True})
+
+        # --- from Claude Code
+        if path == "/api/claim":
+            with LOCK:
+                S["claude_seen"] = time.time()
+                ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
+                for m in ready:
+                    m["state"] = "claimed"
+                if ready:
+                    S["status"] = ""
+                return self._send(200, {"prompts": [m["prompt"] for m in ready]})
+        if path == "/api/reply":
+            text = (json.loads(body or b"{}").get("text") or "").strip()
+            if not text:
+                return self._send(400, {"error": "empty"})
+            with LOCK:
+                for m in S["messages"]:
+                    if m.get("state") == "claimed":
+                        m["state"] = "answered"
+                mid = S["next_id"]
+                S["next_id"] += 1
+                S["messages"].append({"id": mid, "role": "claude", "text": text, "created": time.time()})
+                S["status"] = ""
+            return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
+        if path == "/api/status":
+            with LOCK:
+                S["status"] = (json.loads(body or b"{}").get("text") or "").strip()[:200]
             return self._send(200, {"ok": True})
         self._send(404, {"error": "not found"})
+
+
+def watchdog():
+    while not S["ended"]:
+        time.sleep(2)
+        left = S["page_left"]
+        if left and time.time() - left > CLOSE_GRACE:
+            log("The page was closed; ending the conversation.")
+            end_session()
+        elif time.time() - S["page_seen"] > PAGE_GONE_AFTER:
+            log("The page has been closed for a while; ending the conversation.")
+            end_session()
+
+
+def serve(args, extra):
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    out_dir = os.path.join(args.out_root, stamp)
+    os.makedirs(out_dir, exist_ok=True)
+    CTX.update(dir=out_dir, extra=extra)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    CTX["server"] = server
+    port = server.server_address[1]
+    threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=watchdog, daemon=True).start()
+    threading.Thread(target=build_overlay, daemon=True).start()
+    write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
+    log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
+    try:
+        server.serve_forever()
+    finally:
+        try:
+            with open(SESSION_PATH) as f:
+                if json.load(f).get("pid") == os.getpid():
+                    os.remove(SESSION_PATH)
+        except (OSError, ValueError):
+            pass
+        if not args.keep:
+            shutil.rmtree(out_dir, ignore_errors=True)
+            log(f"Deleted {out_dir}")
+
+
+# ---------------------------------------------------------------- client side
+
+def api(session, path, payload=None, timeout=5):
+    req = urllib.request.Request(f"http://127.0.0.1:{session['port']}{path}",
+                                 data=json.dumps(payload or {}).encode() if payload is not None else None,
+                                 method="POST" if payload is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
+def live_session():
+    try:
+        with open(SESSION_PATH) as f:
+            session = json.load(f)
+        session["ping"] = api(session, "/api/ping", timeout=2)
+        return session
+    except (OSError, ValueError, urllib.error.URLError, TimeoutError, ConnectionError):
+        return None
+
+
+def start_session(args, extra):
+    os.makedirs(HOME_DIR, exist_ok=True)
+    cmd = [sys.executable, os.path.abspath(__file__), "--serve", "--out-root", args.out_root]
+    if args.keep:
+        cmd.append("--keep")
+    if extra:
+        cmd += ["--"] + extra
+    logf = open(os.path.join(HOME_DIR, "session.log"), "a")
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=logf, stderr=logf, start_new_session=True)
+    for _ in range(100):
+        time.sleep(0.1)
+        session = live_session()
+        if session:
+            return session
+    sys.exit("The conversation server didn't start. See ~/.video-prompt/session.log")
+
+
+OPEN_CHROME_WINDOW = """
+on run argv
+    tell application "Google Chrome"
+        set w to make new window
+        set URL of active tab of w to item 1 of argv
+        activate
+    end tell
+end run
+"""
+
+MAXIMIZE = """
+tell application "Finder" to set b to bounds of window of desktop
+tell application "Google Chrome" to set bounds of front window to b
+"""
+
+MAKE_FULLSCREEN = """
+delay 0.6
+tell application "System Events" to tell process "Google Chrome"
+    set value of attribute "AXFullScreen" of front window to true
+end tell
+"""
+
+
+def open_page(url):
+    """Open the recorder in its own full-screen Chrome window (macOS), else the default browser."""
+    if sys.platform == "darwin" and os.path.isdir("/Applications/Google Chrome.app"):
+        r = subprocess.run(["osascript", "-e", OPEN_CHROME_WINDOW, url], capture_output=True, text=True)
+        if r.returncode == 0:
+            r = subprocess.run(["osascript", "-e", MAKE_FULLSCREEN], capture_output=True, text=True)
+            if r.returncode != 0:
+                subprocess.run(["osascript", "-e", MAXIMIZE], capture_output=True)
+                log("Opened the page maximized. For true full screen, allow your terminal app in "
+                    "System Settings > Privacy & Security > Accessibility.")
+            return
+    webbrowser.open(url)
+
+
+def wait(args, extra):
+    session = live_session()
+    if not session:
+        if not shutil.which("ffmpeg"):
+            sys.exit("ffmpeg not found. Install it with: brew install ffmpeg")
+        session = start_session(args, extra)
+        log(f"Started a conversation at http://localhost:{session['port']}/")
+    url = f"http://localhost:{session['port']}/"
+    if not args.no_open and time.time() - session["ping"].get("pageSeen", 0) > 8:
+        open_page(url)  # first run, or the tab was closed
+    log(f"Waiting for the next message at {url}")
+    while True:
+        try:
+            got = api(session, "/api/claim", {})
+        except urllib.error.HTTPError as e:
+            if e.code == 410:
+                log("The user ended the conversation.")
+                sys.exit(2)
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            log("The conversation has ended.")
+            sys.exit(2)
+        if got.get("prompts"):
+            print("\n".join(got["prompts"]))
+            return
+        time.sleep(1)
+
+
+def post(path, text):
+    session = live_session()
+    if not session:
+        sys.exit("No conversation is open.")
+    try:
+        res = api(session, path, {"text": text})
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Not posted: {e.code} {e.read().decode(errors='replace')}")
+    if path == "/api/reply" and not res.get("pageOpen"):
+        log("Posted, but the page doesn't seem to be open. Run record.py again to reopen it.")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-root", default=os.path.expanduser("~/video-prompts"))
-    ap.add_argument("--port", type=int, default=0, help="0 picks a free port")
     ap.add_argument("--no-open", action="store_true", help="don't open the browser automatically")
+    ap.add_argument("--keep", action="store_true", help="keep the recordings when the conversation ends")
+    ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
+    ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
+    ap.add_argument("--end", action="store_true", help="end the conversation")
+    ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="args after -- go to process_video.py")
     args = ap.parse_args()
     extra = [a for a in args.extra if a != "--"]
 
-    if not shutil.which("ffmpeg"):
-        sys.exit("ffmpeg not found. Install it with: brew install ffmpeg")
-
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    out_dir = os.path.join(args.out_root, stamp)
-    os.makedirs(out_dir, exist_ok=True)
-    CTX.update(out_dir=out_dir, extra=extra)
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    CTX["server"] = server
-    url = f"http://localhost:{server.server_address[1]}/"
-    log(f"Recorder open at {url}")
-    log(f"Saving to {out_dir}")
-    if not args.no_open:
-        webbrowser.open(url)
-    server.serve_forever()
-
-    if STATE["state"] == "cancelled":
-        log("Recording cancelled.")
-        sys.exit(2)
-    if STATE["state"] != "done":
-        sys.exit("Processing failed: " + (STATE["error"] or "unknown error"))
-    print(STATE["prompt"])
+    if args.serve:
+        return serve(args, extra)
+    if args.reply is not None:
+        return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply)
+    if args.status is not None:
+        return post("/api/status", args.status)
+    if args.end:
+        session = live_session()
+        if session:
+            api(session, "/api/end", {})
+        return
+    wait(args, extra)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup for the video-prompt skill.
+# One-time setup for the show-and-tell skill.
 # Checks for ffmpeg and creates a Python venv at ~/.video-prompt/venv with faster-whisper.
 set -euo pipefail
 
@@ -24,4 +24,10 @@ fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 "$VENV/bin/python" -m pip install --quiet faster-whisper numpy
 
-"$VENV/bin/python" -c "import faster_whisper, numpy; print('video-prompt setup OK (faster-whisper', faster_whisper.__version__ + ')')"
+# The overlay for clicks, pointing and drawing (macOS only; optional).
+if [ "$(uname)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then
+  mkdir -p "$HOME/.video-prompt/bin"
+  swiftc -O "$(dirname "$0")/overlay.swift" -o "$HOME/.video-prompt/bin/overlay" && echo "Overlay built."
+fi
+
+"$VENV/bin/python" -c "import faster_whisper, numpy; print('show-and-tell setup OK (faster-whisper', faster_whisper.__version__ + ')')"

@@ -3,88 +3,268 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Video prompt recorder</title>
+<title>Show and tell with Claude</title>
+<script type="module" src="https://ui-sdk.dev/web@0.1.0-beta.24.js"></script>
+<link rel="stylesheet" href="https://ui-sdk.dev/web@0.1.0-beta.24.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500&display=swap">
 <style>
   :root {
-    --bg: #faf9f7; --panel: #ffffff; --ink: #1f1e1c; --muted: #6b6862; --line: #e6e3de;
-    --accent: #c4502e; --accent-ink: #fff; --ok: #2f7a4b; --rec: #d33a2c;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #1b1a18; --panel: #242320; --ink: #f1efea; --muted: #a29e96; --line: #38362f; }
+    color-scheme: dark;
+    /* Palette from shadowsmith.com */
+    --ui-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --ui-font-display: "Oswald", sans-serif;
+    --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --ui-font-size: 0.9375rem;
+    --ui-radius: 0.375rem;
+    --ui-background: #030303;
+    --ui-foreground: #fafbff;
+    --ui-muted: #1e293b;
+    --ui-muted-foreground: #cbd5e1;
+    --ui-border: #334155;
+    --ui-input: #64748b;
+    --ui-primary: #c4f141;
+    --ui-primary-foreground: #030303;
+    --ui-ring: color-mix(in oklab, var(--ui-primary) 35%, transparent);
+    --ui-ring-border: var(--ui-primary);
+    --panel: #0b0d12;
+    --panel-2: #11151c;
+    --rec: oklch(0.63 0.2 25);
+    --ok: #92be0e;
+    --err: oklch(0.72 0.15 25);
+    --chat-w: 420px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink); }
-  main { max-width: 960px; margin: 0 auto; padding: 32px 24px 48px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .stage { position: relative; aspect-ratio: 16/9; background: #111; border-radius: 12px; overflow: hidden;
-           border: 1px solid var(--line); display: grid; place-items: center; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 15px/1.5 var(--ui-font-sans); background: var(--ui-background); color: var(--ui-foreground);
+         display: grid; grid-template-columns: minmax(0, 1fr) var(--chat-w); }
+  main { overflow-y: auto; padding: 32px clamp(20px, 3vw, 48px) 48px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { font-family: var(--ui-font-display); font-weight: 500; font-size: 30px; letter-spacing: 0; margin: 0 0 4px; }
+  .sub { color: var(--ui-muted-foreground); margin: 0 0 20px; max-width: 62ch; }
+
+  .steps { display: flex; gap: 8px; flex-wrap: wrap; list-style: none; padding: 0; margin: 0 0 14px; }
+  .steps li { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
+              background: var(--ui-muted); color: var(--ui-muted-foreground); font-size: 14px; font-weight: 500;
+              transition: background .2s, color .2s; }
+  .steps .n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px;
+              background: var(--panel); border: 1px solid var(--ui-border); }
+  .steps li[data-current] { background: var(--ui-primary); color: var(--ui-primary-foreground); }
+  .steps li[data-current] .n { background: var(--ui-primary-foreground); color: var(--ui-primary); border-color: transparent; }
+  .steps li[data-done] .n { background: transparent; color: var(--ui-primary); border-color: var(--ui-primary); }
+
+  .stage { position: relative; aspect-ratio: 16/9; background: var(--panel); border-radius: 10px; overflow: hidden;
+           border: 1px solid var(--ui-border); display: grid; place-items: center; transition: border-color .2s, box-shadow .2s; }
+  .stage[data-rec] { border-color: var(--rec); box-shadow: 0 0 0 3px color-mix(in oklab, var(--rec) 25%, transparent); }
   .stage video#screen { width: 100%; height: 100%; object-fit: contain; }
-  .stage .empty { color: #8a877f; text-align: center; padding: 24px; position: absolute; }
-  video#cam { position: absolute; right: 3%; bottom: 4%; width: 18%; aspect-ratio: 1; object-fit: cover;
-              border-radius: 50%; border: 3px solid rgba(255,255,255,.85); transform: scaleX(-1);
-              box-shadow: 0 6px 20px rgba(0,0,0,.4); display: none; background: #000; }
-  .badge { position: absolute; left: 16px; top: 16px; background: rgba(0,0,0,.65); color: #fff;
-           padding: 4px 10px; border-radius: 999px; font-variant-numeric: tabular-nums; display: none;
-           align-items: center; gap: 8px; font-size: 14px; }
-  .badge .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: pulse 1.2s infinite; }
+  .stage .empty { color: var(--ui-muted-foreground); text-align: center; padding: 24px; position: absolute; display: grid; gap: 12px; justify-items: center; }
+  .stage .empty svg { width: 44px; height: 44px; opacity: .8; }
+  .badge { position: absolute; left: 16px; top: 16px; background: oklch(0 0 0 / .6); color: #fff; backdrop-filter: blur(6px);
+           padding: 5px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; display: none;
+           align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+  .badge .dot, .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: pulse 1.2s infinite; flex: none; }
   @keyframes pulse { 50% { opacity: .3; } }
   .countdown { position: absolute; inset: 0; display: none; place-items: center; font-size: 120px;
-               font-weight: 700; color: #fff; background: rgba(0,0,0,.45); }
-  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px; }
-  .opts { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); margin-top: 14px; }
-  .opts label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
-  button { font: inherit; font-weight: 600; border-radius: 8px; padding: 10px 18px; cursor: pointer;
-           border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  button.stop { background: var(--rec); border-color: var(--rec); color: #fff; }
-  button:disabled { opacity: .45; cursor: default; }
-  .status { margin-top: 20px; padding: 14px 16px; border-radius: 10px; background: var(--panel);
-            border: 1px solid var(--line); display: none; }
-  .status.ok { border-color: var(--ok); }
-  .status.err { border-color: var(--rec); }
-  .status pre { margin: 8px 0 0; font-size: 12px; color: var(--muted); white-space: pre-wrap; }
-  code { font-size: 13px; background: rgba(127,127,127,.15); padding: 1px 5px; border-radius: 4px; word-break: break-all; }
-  .hint { color: var(--muted); font-size: 13px; margin-top: 10px; }
+               font-family: var(--ui-font-display); font-weight: 500; color: var(--ui-primary); background: oklch(0 0 0 / .55); }
+  .toast { position: absolute; left: 50%; top: 16px; translate: -50% 0; background: var(--ui-primary); color: var(--ui-primary-foreground);
+           padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .25s, translate .25s; pointer-events: none; }
+  .toast[data-show] { opacity: 1; translate: -50% 4px; }
+
+  .bar { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: space-between; margin-top: 18px; }
+  .opts { display: flex; gap: 20px; flex-wrap: wrap; }
+  .opts label { cursor: pointer; }
+  .opts label:has([disabled]) { cursor: not-allowed; opacity: .6; }
+  .opts-note { color: var(--ui-muted-foreground); font-size: 13px; margin: 10px 0 0; max-width: 72ch; }
+  .controls { display: flex; gap: 10px; align-items: center; }
+  .controls [data-slot="button"] { height: 2.75rem; padding-inline: 1.25rem; font-weight: 600; }
+  [data-slot="button"] svg { width: 16px; height: 16px; }
+  [data-slot="button"][data-variant="ghost"] { border-color: transparent; background: transparent; color: var(--ui-muted-foreground); }
+  [data-slot="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: var(--ui-muted); color: var(--ui-foreground); }
+  [data-slot="button"][data-disabled] { opacity: .5; cursor: default; }
+  #btnStop [data-slot="button"] { background: var(--rec); color: #fff; border-color: transparent; }
+  .hint { color: var(--ui-muted-foreground); font-size: 13px; margin: 14px 0 0; }
+  .tools { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .tools li { background: var(--panel); border: 1px solid var(--ui-border); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; color: var(--ui-muted-foreground); }
+  .tools b { display: flex; align-items: center; gap: 8px; color: var(--ui-foreground); font-size: 14px; margin-bottom: 2px; }
+  .tools svg { width: 16px; height: 16px; color: var(--ui-primary); flex: none; }
+  .alert { margin-top: 16px; padding: 12px 16px; border-radius: 8px; background: var(--panel); border: 1px solid var(--err); display: none; }
+  .alert b { color: var(--err); }
+
+  /* ---------------- conversation */
+  aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; height: 100vh; }
+  .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--ui-border); }
+  .chat-head h2 { margin: 0; font-family: var(--ui-font-display); font-weight: 500; font-size: 19px; }
+  .presence { display: flex; align-items: center; gap: 7px; color: var(--ui-muted-foreground); font-size: 12.5px; }
+  .presence i { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-input); }
+  .presence[data-on] i { background: var(--ui-primary); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ui-primary) 20%, transparent); }
+  .chat-head [data-slot="button"] { height: 2rem; padding-inline: .75rem; font-size: 13px; }
+
+  .thread { overflow-y: auto; padding: 20px 16px 8px; display: flex; flex-direction: column; gap: 14px; scroll-behavior: smooth; }
+  .welcome { margin: auto 8px; text-align: center; color: var(--ui-muted-foreground); display: grid; gap: 10px; justify-items: center; padding: 24px 0; }
+  .welcome svg { width: 40px; height: 40px; color: var(--ui-primary); }
+  .welcome h3 { margin: 0; color: var(--ui-foreground); font-size: 16px; }
+  .welcome p { margin: 0; font-size: 14px; max-width: 30ch; }
+
+  .msg { max-width: 92%; display: grid; gap: 6px; animation: rise .28s ease-out; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .msg.user { align-self: flex-end; justify-items: end; }
+  .msg.claude { align-self: flex-start; }
+  .who { font-size: 12px; color: var(--ui-muted-foreground); display: flex; gap: 8px; align-items: center; }
+  .who .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--ui-primary); color: var(--ui-primary-foreground);
+               display: grid; place-items: center; font: 700 11px var(--ui-font-sans); }
+  .bubble { border-radius: 14px; padding: 10px 14px; overflow-wrap: anywhere; }
+  .user .bubble { background: var(--ui-muted); border-bottom-right-radius: 4px; }
+  .claude .bubble { background: var(--panel-2); border: 1px solid var(--ui-border); border-bottom-left-radius: 4px; }
+  .claude .bubble > :first-child { margin-top: 0; } .claude .bubble > :last-child { margin-bottom: 0; }
+  .claude .bubble p, .claude .bubble ul, .claude .bubble ol, .claude .bubble pre { margin: 0 0 10px; }
+  .claude .bubble ul, .claude .bubble ol { padding-left: 20px; }
+  .claude .bubble h4 { margin: 12px 0 6px; font-size: 14.5px; }
+  .claude .bubble a { color: var(--ui-primary); }
+  .bubble pre { background: #000; border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px; overflow-x: auto; font: 12.5px/1.5 var(--ui-font-mono); }
+  .bubble pre code { background: none; padding: 0; }
+  code { font: 12.5px var(--ui-font-mono); background: var(--ui-muted); padding: 1px 5px; border-radius: 4px; }
+
+  .clip { width: 300px; max-width: 100%; border-radius: 14px; border-bottom-right-radius: 4px; overflow: hidden; background: var(--ui-muted); }
+  .clip video, .clip .ph { display: block; width: 100%; aspect-ratio: 16/9; background: #000; object-fit: contain; }
+  .clip .ph { display: grid; place-items: center; color: var(--ui-muted-foreground); font-size: 13px; gap: 8px; align-content: center; }
+  .clip .ph .live { display: flex; gap: 8px; align-items: center; color: #fff; font-weight: 600; }
+  .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--ui-border); border-top-color: var(--ui-primary); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  .clip .body { padding: 9px 12px 10px; display: grid; gap: 6px; }
+  .clip .quote { font-size: 13.5px; color: var(--ui-foreground); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .clip details { font-size: 12.5px; color: var(--ui-muted-foreground); }
+  .clip summary { cursor: pointer; width: fit-content; }
+  .clip summary:hover { color: var(--ui-foreground); }
+  .clip details ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+  .clip details li { display: grid; grid-template-columns: 38px 1fr; gap: 6px; }
+  .clip details li span:first-child { font-variant-numeric: tabular-nums; color: #94a3b8; }
+  .meta { font-size: 12px; color: var(--ui-muted-foreground); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .meta .st[data-tone="ok"] { color: var(--ok); }
+  .meta .st[data-tone="err"] { color: var(--err); }
+  .meta .st[data-tone="wait"] { color: var(--ui-primary); }
+
+  .working { display: none; align-self: flex-start; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px;
+             background: var(--panel-2); border: 1px solid var(--ui-border); font-size: 13.5px; color: var(--ui-muted-foreground); max-width: 92%; }
+  .working[data-show] { display: flex; animation: rise .28s ease-out; }
+  .dots { display: flex; gap: 4px; flex: none; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ui-primary); animation: bob 1.1s infinite ease-in-out; }
+  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes bob { 0%, 60%, 100% { transform: none; opacity: .4; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+  .composer { border-top: 1px solid var(--ui-border); padding: 12px 14px 14px; display: grid; gap: 8px; }
+  .compose-row { display: flex; gap: 8px; align-items: flex-end; background: var(--ui-background); border: 1px solid var(--ui-border);
+                 border-radius: 12px; padding: 6px 6px 6px 12px; transition: border-color .15s; }
+  .compose-row:focus-within { border-color: var(--ui-primary); }
+  textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; line-height: 1.45;
+             padding: 6px 0; max-height: 160px; min-height: 22px; }
+  .icon-btn { flex: none; width: 34px; height: 34px; border-radius: 9px; border: 0; display: grid; place-items: center; cursor: pointer;
+              background: var(--ui-primary); color: var(--ui-primary-foreground); }
+  .icon-btn:disabled { background: var(--ui-muted); color: var(--ui-input); cursor: default; }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .compose-hint { font-size: 12px; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; }
+  kbd { font: 11px var(--ui-font-mono); border: 1px solid var(--ui-border); border-radius: 4px; padding: 0 4px; }
+
+  .ended { position: fixed; inset: 0; background: oklch(0 0 0 / .75); backdrop-filter: blur(4px); display: none; place-items: center; z-index: 10; }
+  .ended[data-show] { display: grid; }
+  .ended div { background: var(--panel); border: 1px solid var(--ui-border); border-radius: 12px; padding: 28px 32px; text-align: center; max-width: 380px; }
+  .ended h2 { font-family: var(--ui-font-display); font-weight: 500; margin: 0 0 6px; }
+  .ended p { margin: 0; color: var(--ui-muted-foreground); }
+
+  @media (max-width: 1100px) {
+    body { grid-template-columns: 1fr; height: auto; }
+    aside { height: 80vh; border-left: 0; border-top: 1px solid var(--ui-border); }
+    main { overflow: visible; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
-  <h1>Video prompt recorder</h1>
-  <p class="sub">Record your screen and webcam while you talk. When you stop, Claude Code gets the screenshots and transcript.</p>
+ <div class="wrap">
+  <h1>Show and tell</h1>
+  <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
 
-  <div class="stage">
-    <div class="empty" id="empty">Click <b>Choose screen</b> to pick what to share.</div>
+  <ol class="steps" id="steps" aria-label="Progress">
+    <li data-step="1" data-current><span class="n">1</span>Share a screen</li>
+    <li data-step="2"><span class="n">2</span>Record a clip</li>
+    <li data-step="3"><span class="n">3</span>Send to Claude</li>
+  </ol>
+
+  <div class="stage" id="stage">
+    <div class="empty" id="empty">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      <div>Click <b>Share screen</b> once. It stays shared for the whole conversation.</div>
+    </div>
     <video id="screen" autoplay muted playsinline></video>
-    <video id="cam" autoplay muted playsinline></video>
     <div class="badge" id="badge"><span class="dot"></span><span id="timer">00:00</span></div>
     <div class="countdown" id="countdown">3</div>
+    <div class="toast" id="toast" role="status"></div>
   </div>
 
-  <div class="opts" id="opts">
-    <label><input type="checkbox" id="optCam" checked> Webcam</label>
-    <label><input type="checkbox" id="optMic" checked> Microphone</label>
-    <label><input type="checkbox" id="optSys"> Computer audio (tab or system sound)</label>
+  <div class="bar">
+    <div class="opts">
+      <label><ui-switch id="optMic" default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch> Microphone</label>
+      <label><ui-switch id="optSys"><ui-switch-thumb></ui-switch-thumb></ui-switch> Computer audio</label>
+    </div>
+    <div class="controls">
+      <ui-button id="btnChange"><button data-variant="ghost" hidden>Change screen</button></ui-button>
+      <ui-button id="btnDiscard"><button data-variant="ghost" hidden>Discard</button></ui-button>
+      <ui-button id="btnSetup"><button data-variant="solid">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        Share screen</button></ui-button>
+      <ui-button id="btnStart"><button data-variant="solid" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
+        <span id="startLabel">Record a clip</span></button></ui-button>
+      <ui-button id="btnStop"><button data-variant="solid" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
+        Send to Claude</button></ui-button>
+    </div>
   </div>
-
-  <div class="controls">
-    <button id="btnSetup" class="primary">Choose screen</button>
-    <button id="btnStart" class="primary" disabled>Start recording</button>
-    <button id="btnStop" class="stop" disabled>Stop and send to Claude</button>
-    <button id="btnCancel">Cancel</button>
-  </div>
-  <p class="hint">Tip: screenshots are taken each time the screen changes, so pause briefly on anything you want Claude to see.</p>
-
-  <div class="status" id="status"></div>
+  <p class="opts-note" id="optsNote"><b>Computer audio</b> also records sound your computer plays, such as a video or an app's alert, and adds it to the transcript. Leave it off if you're just talking. Set these switches before you share a screen; Chrome's picker then asks whether to share system audio.</p>
+  <ul class="tools" aria-label="While you record">
+    <li><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 7 17 2.5-7.5L21 11z"/></svg>Point and ask</b>Click, or hold the pointer still on something, and say "this". Claude gets a screenshot with the spot marked.</li>
+    <li><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>Draw on screen <kbd>⌥</kbd><kbd>D</kbd></b>In any app. Press it, drag to circle or underline, then press it again. Right-click clears.</li>
+    <li><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Send from anywhere <kbd>⌥</kbd><kbd>R</kbd></b>Starts a clip on this page. While recording, it sends the clip from any app.</li>
+  </ul>
+  <p class="hint">Screenshots are also taken each time the screen changes, so pause briefly on anything you want Claude to see. Point and ask works best when you share your entire screen.</p>
+  <div class="alert" id="alert" role="alert"></div>
+ </div>
 </main>
+
+<aside aria-label="Conversation">
+  <div class="chat-head">
+    <div>
+      <h2>Conversation</h2>
+      <div class="presence" id="presence"><i></i><span id="presenceText">Connecting…</span></div>
+    </div>
+  </div>
+  <div class="thread" id="thread" aria-live="polite">
+    <div class="welcome" id="welcome">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <h3>Show, then tell</h3>
+      <p>Record a clip or type a message. Claude's replies show up here, so you can keep going without leaving the page.</p>
+    </div>
+    <div class="working" id="working"><span class="dots"><i></i><i></i><i></i></span><span id="workingText">Claude is working…</span></div>
+  </div>
+  <form class="composer" id="composer">
+    <div class="compose-row">
+      <textarea id="text" rows="1" placeholder="Type a message…" aria-label="Message to Claude"></textarea>
+      <button class="icon-btn" id="btnSend" type="submit" disabled aria-label="Send message">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
+    </div>
+    <div class="compose-hint"><span><kbd>Enter</kbd> to send, <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line</span></div>
+  </form>
+</aside>
+
+<div class="ended" id="ended"><div><h2>Conversation ended</h2><p>The recordings were deleted. You can close this tab, or ask Claude Code for a new video conversation.</p></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let screenStream = null, camStream = null;
-const recorders = [];
-const uploads = { screen: Promise.resolve(), cam: Promise.resolve() };
-let uploadFailed = false, startedAt = 0, tick = null, finished = false;
+const inner = (id) => $(id).querySelector('button');
+let screenStream = null, micStream = null;
+let clip = null;     // the clip being recorded: { id, recorders, uploads, failed, discarded }
+let busy = false, startedAt = 0, tick = null, ended = false;
 
 function pickMime() {
   const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
@@ -94,138 +274,477 @@ function audioMime() {
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
   return types.find((t) => MediaRecorder.isTypeSupported(t)) || '';
 }
+const fmt = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-function showStatus(html, cls = '') {
-  const el = $('status');
-  el.className = 'status ' + cls;
-  el.style.display = 'block';
-  el.innerHTML = html;
+// Show only the action for the current step, so there is never a row of disabled buttons.
+function setStep(n) {
+  document.querySelectorAll('#steps li').forEach((li) => {
+    const s = Number(li.dataset.step);
+    li.toggleAttribute('data-current', s === n);
+    li.toggleAttribute('data-done', s < n);
+  });
+  inner('btnSetup').hidden = n !== 1;
+  inner('btnStart').hidden = n !== 2;
+  inner('btnStop').hidden = n !== 3;
+  inner('btnChange').hidden = n !== 2;
+  inner('btnDiscard').hidden = n !== 3;
+  $('stage').toggleAttribute('data-rec', n === 3);
 }
 
+function alertMsg(title, text) {
+  const el = $('alert');
+  if (!title) { el.style.display = 'none'; return; }
+  el.innerHTML = '';
+  const b = document.createElement('b'); b.textContent = title + ' ';
+  el.append(b, text || '');
+  el.style.display = 'block';
+}
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').setAttribute('data-show', '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').removeAttribute('data-show'), 2200);
+}
+
+// Remember the Microphone / Computer audio switches between conversations.
+const SETTINGS = { mic: 'optMic', sys: 'optSys' };
+async function loadSettings() {
+  try {
+    const saved = await (await fetch('/settings')).json();
+    await customElements.whenDefined('ui-switch');
+    for (const [key, id] of Object.entries(SETTINGS)) {
+      if (typeof saved[key] === 'boolean' && !$(id).disabled) $(id).checked = saved[key];
+    }
+  } catch (e) { /* keep the defaults */ }
+}
+function saveSettings() {
+  const body = Object.fromEntries(Object.entries(SETTINGS).map(([key, id]) => [key, !!$(id).checked]));
+  fetch('/settings', { method: 'POST', body: JSON.stringify(body) }).catch(() => {});
+}
+
+// ---------------------------------------------------------------- recording
+
 async function setup() {
+  saveSettings();
+  alertMsg('');
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30 }, audio: $('optSys').checked, selfBrowserSurface: 'exclude',
+      video: { frameRate: 30, displaySurface: 'monitor', cursor: 'always' }, audio: $('optSys').checked, systemAudio: $('optSys').checked ? 'include' : 'exclude',
+      selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include',
     });
   } catch (e) {
-    showStatus('Screen sharing was not started: ' + e.message, 'err');
+    alertMsg('Screen sharing was not started.', e.message);
     return;
   }
-  const wantCam = $('optCam').checked, wantMic = $('optMic').checked;
-  if (wantCam || wantMic) {
+  if ($('optMic').checked) {
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({
-        video: wantCam ? { width: 640, height: 480 } : false,
-        audio: wantMic ? { echoCancellation: true, noiseSuppression: true } : false,
-      });
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
-      showStatus('Camera or microphone was blocked (' + e.message + '). You can still record the screen.', 'err');
+      alertMsg('The microphone was blocked.', e.message + '. You can still record the screen.');
     }
   }
   $('screen').srcObject = screenStream;
   $('empty').style.display = 'none';
-  if (camStream && camStream.getVideoTracks().length) {
-    $('cam').srcObject = camStream;
-    $('cam').style.display = 'block';
+  screenStream.getVideoTracks()[0].addEventListener('ended', async () => {
+    if (clip) await stop();
+    changeScreen();
+  });
+  lockSwitches(true);
+  setStep(2);
+  if ($('optSys').checked && !screenStream.getAudioTracks().length) {
+    alertMsg('No computer audio.', 'Chrome is not sharing system audio, so only your microphone will be recorded. Click Change screen and tick "Also share system audio" in the picker to include it.');
   }
-  screenStream.getVideoTracks()[0].addEventListener('ended', () => { if (recorders.length) stop(); });
-  $('btnSetup').disabled = true;
-  $('opts').querySelectorAll('input').forEach((i) => (i.disabled = true));
-  $('btnStart').disabled = false;
 }
 
-function upload(kind, blob) {
-  uploads[kind] = uploads[kind].then(async () => {
+function lockSwitches(locked) {
+  ['optMic', 'optSys'].forEach((id) => ($(id).disabled = locked));
+  $('optsNote').innerHTML = locked
+    ? 'The switches are locked while a screen is shared. Click <b>Change screen</b> to change them.'
+    : $('optsNote').dataset.text;
+}
+
+function stopStreams() {
+  [screenStream, micStream].forEach((s) => s && s.getTracks().forEach((t) => t.stop()));
+  screenStream = micStream = null;
+}
+
+// Back to step 1: stop sharing so the switches can be changed and a screen picked again.
+function changeScreen() {
+  stopStreams();
+  $('screen').srcObject = null;
+  $('empty').style.display = '';
+  lockSwitches(false);
+  setStep(1);
+}
+
+function upload(c, kind, blob) {
+  c.uploads[kind] = (c.uploads[kind] || Promise.resolve()).then(async () => {
+    if (c.discarded) return;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const r = await fetch('/chunk?kind=' + kind, { method: 'POST', body: blob });
+        const r = await fetch(`/api/chunk?id=${c.id}&kind=${kind}`, { method: 'POST', body: blob });
         if (r.ok) return;
       } catch (e) { /* retry */ }
       await new Promise((res) => setTimeout(res, 500));
     }
-    uploadFailed = true;
+    c.failed = true;
   });
 }
 
-function makeRecorder(kind, stream, mime) {
+function makeRecorder(c, kind, stream, mime) {
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  rec.ondataavailable = (e) => { if (e.data && e.data.size) upload(kind, e.data); };
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) upload(c, kind, e.data); };
   rec.done = new Promise((res) => (rec.onstop = res));
-  recorders.push(rec);
-  return rec;
+  c.recorders.push(rec);
 }
 
 async function start() {
-  $('btnStart').disabled = true;
+  if (busy || clip || !screenStream || ended) return;
+  busy = true;
+  alertMsg('');
+  inner('btnStart').hidden = true;
+  inner('btnChange').hidden = true;
   const cd = $('countdown');
   cd.style.display = 'grid';
-  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise((r) => setTimeout(r, 1000)); }
+  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise((r) => setTimeout(r, 800)); }
   cd.style.display = 'none';
 
-  makeRecorder('screen', screenStream, pickMime());
-  if (camStream) {
-    const hasVideo = camStream.getVideoTracks().length > 0;
-    makeRecorder('cam', camStream, hasVideo ? pickMime() : audioMime());
-  }
-  recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
+  let id, overlay = false;
+  try { ({ id, overlay } = await (await fetch('/api/clip', { method: 'POST' })).json()); }
+  catch (e) { busy = false; setStep(2); alertMsg('Could not reach Claude Code.', 'Is the conversation still running?'); return; }
+  const surface = screenStream.getVideoTracks()[0].getSettings().displaySurface || '';
+  const c = clip = { id, recorders: [], uploads: {}, failed: false, discarded: false, surface };
+  makeRecorder(c, 'screen', screenStream, pickMime());
+  if (micStream) makeRecorder(c, 'mic', micStream, audioMime());
+  c.recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
   startedAt = Date.now();
+  c.t0 = startedAt / 1000; // lines up the overlay's clicks and drawings with the video
+  if (overlay) toast('Recording. ⌥D draws on screen, ⌥R sends');
   $('badge').style.display = 'flex';
-  tick = setInterval(() => {
-    const s = Math.floor((Date.now() - startedAt) / 1000);
-    $('timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-  }, 250);
-  $('btnStop').disabled = false;
-}
-
-async function stop() {
-  if (finished) return;
-  finished = true;
-  $('btnStop').disabled = true;
-  $('btnCancel').disabled = true;
-  clearInterval(tick);
-  $('badge').style.display = 'none';
-  recorders.forEach((r) => r.state !== 'inactive' && r.stop());
-  await Promise.all(recorders.map((r) => r.done));
-  [screenStream, camStream].forEach((s) => s && s.getTracks().forEach((t) => t.stop()));
-  showStatus('Uploading the last few seconds...');
-  await Promise.all([uploads.screen, uploads.cam]);
-  if (uploadFailed) showStatus('Some chunks failed to upload; the recording may have gaps. Processing anyway...');
-  await fetch('/finish', { method: 'POST' });
+  $('timer').textContent = '00:00';
+  tick = setInterval(() => { $('timer').textContent = fmt((Date.now() - startedAt) / 1000); }, 250);
+  setStep(3);
+  busy = false;
   poll();
 }
 
+async function endClip() {
+  const c = clip;
+  clip = null;
+  clearInterval(tick);
+  $('badge').style.display = 'none';
+  c.recorders.forEach((r) => r.state !== 'inactive' && r.stop());
+  await Promise.all(c.recorders.map((r) => r.done));
+  return c;
+}
+
+async function stop() {
+  if (!clip || busy) return;
+  busy = true;
+  const duration = (Date.now() - startedAt) / 1000;
+  setStep(screenStream ? 2 : 1);
+  inner('btnStart').hidden = true;
+  const c = await endClip();
+  await Promise.all(Object.values(c.uploads));
+  await fetch(`/api/finish?id=${c.id}`, { method: 'POST', body: JSON.stringify({ duration, t0: c.t0, surface: c.surface }) }).catch(() => {});
+  if (c.failed) alertMsg('Some of the clip failed to upload,', 'so it may have gaps.');
+  busy = false;
+  if (screenStream) { setStep(2); $('startLabel').textContent = 'Record another clip'; toast('Sent to Claude'); }
+  poll();
+}
+
+async function discard() {
+  if (!clip || busy) return;
+  busy = true;
+  const c = await endClip();
+  c.discarded = true;
+  await fetch(`/api/discard?id=${c.id}`, { method: 'POST' }).catch(() => {});
+  busy = false;
+  setStep(screenStream ? 2 : 1);
+  toast('Clip discarded');
+  poll();
+}
+
+// ---------------------------------------------------------------- conversation
+
+const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function inline(s) {
+  return s.split(/(`[^`\n]+`)/).map((part) => {
+    if (/^`[^`]+`$/.test(part)) return '<code>' + esc(part.slice(1, -1)) + '</code>';
+    return esc(part)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }).join('');
+}
+// A small, safe Markdown subset: paragraphs, headings, lists, code blocks, inline code, bold, italics, links.
+function markdown(src) {
+  const out = [], lines = src.replace(/\r/g, '').split('\n');
+  let para = [], list = null;
+  const flush = () => {
+    if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; }
+    if (list) { out.push(`<${list.tag}>` + list.items.map((i) => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      flush();
+      const code = [];
+      while (++i < lines.length && !/^```/.test(lines[i])) code.push(lines[i]);
+      out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+      continue;
+    }
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)/))) { flush(); out.push('<h4>' + inline(m[1]) + '</h4>'); continue; }
+    if ((m = line.match(/^\s*[-*•]\s+(.*)/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)/))) {
+      const tag = /^\s*\d/.test(line) ? 'ol' : 'ul';
+      if (para.length || (list && list.tag !== tag)) flush();
+      if (!list) list = { tag, items: [] };
+      list.items.push(m[1]);
+      continue;
+    }
+    if (!line.trim()) { flush(); continue; }
+    if (list && /^\s+/.test(line)) { list.items[list.items.length - 1] += ' ' + line.trim(); continue; }
+    if (list) flush();
+    para.push(line.trim());
+  }
+  flush();
+  return out.join('');
+}
+
+const STATUS = {
+  recording: ['Recording', ''],
+  queued: ['Waiting to process', ''],
+  processing: ['Processing', ''],
+  claimed: ['Claude is on it', 'wait'],
+  answered: ['Seen', 'ok'],
+  error: ['Failed', 'err'],
+};
+
+function statusFor(m, listening) {
+  if (m.state === 'ready') return listening ? ['Sending to Claude…', 'wait'] : ['Queued. Claude will see it next.', ''];
+  return STATUS[m.state] || [m.state, ''];
+}
+
+const rendered = new Map();
+let lastClaudeCount = -1, unread = 0;
+
+function renderUser(m, s) {
+  let el = rendered.get(m.id);
+  if (!el) {
+    el = document.createElement('article');
+    el.className = 'msg user';
+    el.innerHTML = m.kind === 'text'
+      ? '<div class="bubble"></div><div class="meta"><span class="time"></span><span>·</span><span class="st"></span></div>'
+      : '<div class="clip"><div class="media"></div><div class="body"></div></div><div class="meta"><span class="time"></span><span>·</span><span class="st"></span></div>';
+    if (m.kind === 'text') el.querySelector('.bubble').textContent = m.text;
+    el.querySelector('.time').textContent = clock(m.created);
+    $('thread').insertBefore(el, $('working'));
+    rendered.set(m.id, el);
+  }
+  const [label, tone] = statusFor(m, s.claudeListening);
+  const st = el.querySelector('.st');
+  st.textContent = m.state === 'error' ? 'Failed: ' + (m.error || '').split('\n')[0].slice(0, 120) : label;
+  st.dataset.tone = tone;
+  if (m.kind !== 'video') return;
+
+  const media = el.querySelector('.media');
+  const mode = m.video ? 'video' : m.state === 'recording' ? 'live' : m.state === 'error' ? 'error' : 'busy';
+  if (media.dataset.mode !== mode || (mode === 'busy' && media.dataset.step !== m.step)) {
+    media.dataset.mode = mode; media.dataset.step = m.step || '';
+    if (mode === 'video') {
+      media.innerHTML = `<video controls preload="metadata" playsinline ${m.thumb ? `poster="/media/thumb?id=${m.id}"` : ''} src="/media/video?id=${m.id}"></video>`;
+    } else if (mode === 'live') {
+      media.innerHTML = '<div class="ph"><span class="live"><span class="live-dot"></span>Recording…</span></div>';
+    } else if (mode === 'busy') {
+      media.innerHTML = '<div class="ph"><div class="spinner"></div><span></span></div>';
+      media.querySelector('span').textContent = (m.step || 'Processing') + '…';
+    } else {
+      media.innerHTML = '<div class="ph">Couldn\'t process this clip</div>';
+    }
+  }
+  const body = el.querySelector('.body');
+  const want = m.transcript ? 'tx' : (m.duration ? 'dur' : '');
+  if (body.dataset.mode !== want) {
+    body.dataset.mode = want;
+    body.innerHTML = '';
+    const info = [m.duration ? fmt(m.duration) : '', m.shots ? `${m.shots} screenshot${m.shots === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+    if (m.transcript) {
+      const words = m.transcript.map((t) => t.text).join(' ');
+      const q = document.createElement('div'); q.className = 'quote';
+      q.textContent = words ? '“' + words + '”' : 'No speech detected';
+      body.append(q);
+      if (m.transcript.length) {
+        const d = document.createElement('details');
+        d.innerHTML = '<summary></summary><ol></ol>';
+        d.querySelector('summary').textContent = 'Transcript' + (info ? ' · ' + info : '');
+        for (const t of m.transcript) {
+          const li = document.createElement('li');
+          li.innerHTML = '<span></span><span></span>';
+          li.children[0].textContent = fmt(t.start); li.children[1].textContent = t.text;
+          li.style.cursor = 'pointer';
+          li.title = 'Play from here';
+          li.addEventListener('click', () => { const v = el.querySelector('video'); if (v) { v.currentTime = t.start; v.play(); } });
+          d.querySelector('ol').append(li);
+        }
+        body.append(d);
+      }
+    } else if (info) {
+      const d = document.createElement('div'); d.className = 'meta'; d.style.justifyContent = 'flex-start'; d.textContent = info;
+      body.append(d);
+    }
+  }
+}
+
+function renderClaude(m) {
+  if (rendered.has(m.id)) return;
+  const el = document.createElement('article');
+  el.className = 'msg claude';
+  el.innerHTML = '<div class="who"><span class="mark">C</span><span>Claude · <span class="time"></span></span></div><div class="bubble"></div>';
+  el.querySelector('.time').textContent = clock(m.created);
+  el.querySelector('.bubble').innerHTML = markdown(m.text);
+  $('thread').insertBefore(el, $('working'));
+  rendered.set(m.id, el);
+}
+
+function render(s) {
+  const thread = $('thread');
+  const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  const before = thread.scrollHeight;
+  $('welcome').style.display = s.messages.length ? 'none' : '';
+  const ids = new Set(s.messages.map((m) => m.id));
+  for (const [id, el] of rendered) if (!ids.has(id)) { el.remove(); rendered.delete(id); }
+  for (const m of s.messages) (m.role === 'claude' ? renderClaude(m) : renderUser(m, s));
+  // Option-R in another app asks the overlay to send the clip.
+  if (clip && s.messages.some((m) => m.id === clip.id && m.stop)) stop();
+
+  const working = s.messages.some((m) => m.state === 'claimed');
+  $('working').toggleAttribute('data-show', working);
+  $('workingText').textContent = s.status ? s.status : 'Claude is working…';
+
+  const p = $('presence');
+  p.toggleAttribute('data-on', s.claudeListening || working);
+  $('presenceText').textContent = working ? 'Claude is working' : s.claudeListening ? 'Claude is listening' : 'Claude is busy in the terminal';
+
+  const claudeCount = s.messages.filter((m) => m.role === 'claude').length;
+  if (lastClaudeCount >= 0 && claudeCount > lastClaudeCount) {
+    if (document.hidden) { unread += claudeCount - lastClaudeCount; document.title = `(${unread}) Claude replied`; }
+    else toast('Claude replied');
+  }
+  lastClaudeCount = claudeCount;
+  if (nearBottom || thread.scrollHeight !== before && nearBottom) thread.scrollTop = thread.scrollHeight;
+
+  if (s.ended) endUI();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { unread = 0; document.title = 'Show and tell with Claude'; }
+});
+
+let pollTimer = null, failures = 0;
 async function poll() {
-  let s;
-  try { s = await (await fetch('/status')).json(); }
-  catch (e) { showStatus('Lost contact with the recorder. Check the Claude Code terminal.', 'err'); return; }
-  const log = (s.log || []).map((l) => l.replace(/</g, '&lt;')).join('\n');
-  if (s.state === 'done') {
-    showStatus('<b>Done.</b> Go back to Claude Code; it has the prompt. You can close this tab.<pre>' +
-      s.prompt.replace(/</g, '&lt;') + '</pre>', 'ok');
-    return;
+  clearTimeout(pollTimer);
+  if (ended) return;
+  try {
+    const s = await (await fetch('/api/state')).json();
+    failures = 0;
+    render(s);
+  } catch (e) {
+    if (++failures >= 3) { $('presenceText').textContent = 'Lost contact with Claude Code'; $('presence').removeAttribute('data-on'); }
   }
-  if (s.state === 'error') {
-    showStatus('<b>Processing failed.</b><pre>' + (s.error || '').replace(/</g, '&lt;') + '</pre>', 'err');
-    return;
-  }
-  showStatus('<b>Processing</b>: making screenshots and transcribing. This takes about a minute per few minutes of video.<pre>' + log + '</pre>');
-  setTimeout(poll, 1000);
+  pollTimer = setTimeout(poll, document.hidden ? 2500 : 1000);
 }
 
-async function cancel() {
-  finished = true;
-  recorders.forEach((r) => r.state !== 'inactive' && r.stop());
-  [screenStream, camStream].forEach((s) => s && s.getTracks().forEach((t) => t.stop()));
-  await fetch('/cancel', { method: 'POST' }).catch(() => {});
-  showStatus('Cancelled. You can close this tab.');
-  document.querySelectorAll('button').forEach((b) => (b.disabled = true));
+function endUI() {
+  if (ended) return;
+  ended = true;
+  clearTimeout(pollTimer);
+  if (clip) endClip();
+  changeScreen();
+  $('ended').setAttribute('data-show', '');
 }
 
-$('btnSetup').onclick = setup;
-$('btnStart').onclick = start;
-$('btnStop').onclick = stop;
-$('btnCancel').onclick = cancel;
-window.addEventListener('beforeunload', (e) => { if (recorders.length && !finished) { e.preventDefault(); } });
+async function sendText(e) {
+  e && e.preventDefault();
+  const t = $('text').value.trim();
+  if (!t || ended) return;
+  $('text').value = ''; autosize();
+  const r = await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: t }) }).catch(() => null);
+  if (!r || !r.ok) { $('text').value = t; autosize(); alertMsg('Message not sent.', 'Could not reach Claude Code.'); }
+  $('thread').scrollTop = $('thread').scrollHeight;
+  poll();
+}
+function autosize() {
+  const ta = $('text');
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
+  $('btnSend').disabled = !ta.value.trim();
+}
+
+async function endConversation() {
+  if (ended) return;
+  await fetch('/api/end', { method: 'POST' }).catch(() => {});
+  endUI();
+}
+
+$('optsNote').dataset.text = $('optsNote').innerHTML;
+loadSettings();
+inner('btnSetup').addEventListener('click', setup);
+inner('btnStart').addEventListener('click', start);
+inner('btnStop').addEventListener('click', stop);
+inner('btnDiscard').addEventListener('click', discard);
+inner('btnChange').addEventListener('click', changeScreen);
+$('composer').addEventListener('submit', sendText);
+$('text').addEventListener('input', autosize);
+$('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) sendText(e); });
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || e.code !== 'KeyR' || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  if (clip) stop(); else if (screenStream) start(); else setup();
+});
+window.addEventListener('beforeunload', (e) => { if (clip) e.preventDefault(); });
+// Tell Claude Code the tab is going away. A reload polls again within seconds and
+// keeps the conversation; a closed tab ends it (and stops the background process).
+window.addEventListener('pagehide', () => { if (!ended) navigator.sendBeacon('/api/bye'); });
+
+// ---------------------------------------------------------------- live updates
+// When Claude edits this page, pick up the change without a manual reload.
+// Style-only edits are swapped in place (the screen share keeps going). Other
+// edits reload the page, but never mid-clip: they wait until it is sent or discarded.
+let pageHTML = null, reloadPending = false;
+const noStyle = (h) => h.replace(/<style>[\s\S]*?<\/style>/, '');
+async function watchPage() {
+  try {
+    const html = await (await fetch('/', { cache: 'no-store' })).text();
+    if (pageHTML === null) pageHTML = html;
+    else if (html !== pageHTML) {
+      if (noStyle(html) === noStyle(pageHTML)) {
+        const css = new DOMParser().parseFromString(html, 'text/html').querySelector('style');
+        document.querySelector('style').textContent = css ? css.textContent : '';
+        pageHTML = html;
+        toast('Claude updated the page');
+      } else reloadPending = true;
+    }
+    if (reloadPending && !clip && !busy && !ended) {
+      sessionStorage.setItem('liveReload', JSON.stringify({ draft: $('text').value, shared: !!screenStream }));
+      location.reload();
+      return;
+    }
+  } catch (e) { /* server busy or gone: try again shortly */ }
+  if (!ended) setTimeout(watchPage, 1500);
+}
+(() => {
+  const saved = JSON.parse(sessionStorage.getItem('liveReload') || 'null');
+  if (!saved) return;
+  sessionStorage.removeItem('liveReload');
+  if (saved.draft) { $('text').value = saved.draft; autosize(); }
+  setTimeout(() => toast(saved.shared ? 'Claude updated the page. Share your screen again' : 'Claude updated the page'), 300);
+})();
+watchPage();
+poll();
 </script>
 </body>
 </html>
