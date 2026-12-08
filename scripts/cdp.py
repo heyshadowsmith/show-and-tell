@@ -47,10 +47,16 @@ INFO_FN = r"""function () {
     const vue = e.__vueParentComponent;
     if (!source && vue && vue.type && vue.type.__file) source = vue.type.__file;
   }
+  // An exact path (with :nth-child), so Claude can ring this very element again later.
+  const path = [];
+  for (let e = el; e && e.nodeType === 1 && e !== document.documentElement; e = e.parentElement) {
+    if (e.id) { path.unshift('#' + CSS.escape(e.id)); break; }
+    path.unshift(e.localName + ':nth-child(' + ([...e.parentElement.children].indexOf(e) + 1) + ')');
+  }
   const cs = getComputedStyle(el), r = el.getBoundingClientRect();
   const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.alt || '').trim().replace(/\s+/g, ' ').slice(0, 80);
   return {
-    selector: sel(el), tag: el.localName, text, source,
+    selector: sel(el), path: path.join(' > '), tag: el.localName, text, source,
     size: Math.round(r.width) + 'x' + Math.round(r.height),
     styles: { font: cs.fontSize + ' ' + cs.fontWeight, color: cs.color, background: cs.backgroundColor,
               padding: cs.padding, margin: cs.margin, radius: cs.borderRadius },
@@ -170,6 +176,68 @@ def element_at(gx, gy, origin):
         return info if info and info.get("inCanvas") else None  # only what's in the Canvas, not the recorder itself
     except (OSError, ConnectionError, RuntimeError, KeyError, ValueError, TypeError):
         return None
+    finally:
+        if ws:
+            ws.close()
+
+
+# Draws Claude's rings inside the user's own app in the Canvas, where kit.js isn't loaded.
+# Marks are {selector, label} or {x, y, label} (points in the app's viewport). They appear
+# one after another, numbered, so a replay of "what you did" reads in order.
+DRAW_JS = r"""(marks) => {
+  document.querySelectorAll('.sat-mark').forEach((el) => el.remove());
+  if (!document.getElementById('sat-mark-style')) {
+    const st = document.createElement('style');
+    st.id = 'sat-mark-style';
+    st.textContent = `.sat-mark{position:absolute;pointer-events:none;z-index:2147483647;border:2.5px dashed #c4f141;border-radius:14px;
+      background:rgba(196,241,65,.06);animation:sat-in .35s ease-out both,sat-pulse 1.6s ease-in-out .35s infinite}
+      .sat-mark b{position:absolute;left:-3px;bottom:calc(100% + 8px);white-space:nowrap;background:#c4f141;color:#0b0d12;
+      font:600 13px system-ui,sans-serif;padding:3px 10px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+      @keyframes sat-in{from{transform:scale(1.25);opacity:0}}@keyframes sat-pulse{50%{border-color:rgba(196,241,65,.45)}}`;
+    document.head.append(st);
+  }
+  marks.forEach((m, i) => setTimeout(() => {
+    let el = null;
+    try { el = m.selector ? document.querySelector(m.selector) : document.elementFromPoint(m.x, m.y); } catch (e) {}
+    if (!el) return;
+    if (i === 0) el.scrollIntoView({ block: 'nearest' });
+    const r = el.getBoundingClientRect(), pad = 8, ring = document.createElement('div');
+    ring.className = 'sat-mark';
+    Object.assign(ring.style, { left: r.left + scrollX - pad + 'px', top: r.top + scrollY - pad + 'px',
+                                width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+    if (m.label) { const b = document.createElement('b'); b.textContent = m.label; ring.append(b); }
+    document.body.append(ring);
+  }, i * 650));
+}"""
+
+
+def draw_in_canvas(origin, marks):
+    """Draw rings inside the Canvas iframe (the user's app). Screen marks {gx, gy} are mapped into it."""
+    url = recorder_page(origin)
+    if not url:
+        return False
+    ws = None
+    try:
+        ws = WS(url)
+        geo = ws.call("Runtime.evaluate", returnByValue=True, expression=
+                      "(() => { const r = document.getElementById('canvas').getBoundingClientRect();"
+                      " return JSON.stringify([screenX + r.left, screenY + (outerHeight - innerHeight) + r.top]); })()")
+        ox, oy = json.loads(geo["result"]["value"])
+        out = []
+        for m in marks:
+            if "gx" in m:
+                out.append({"x": m["gx"] - ox, "y": m["gy"] - oy, "label": m.get("label", "")})
+            else:
+                out.append(m)
+        tree = ws.call("Page.getFrameTree")["frameTree"]
+        child = (tree.get("childFrames") or [None])[0]
+        if not child:
+            return False
+        ctx = ws.call("Page.createIsolatedWorld", frameId=child["frame"]["id"], worldName="show-and-tell")["executionContextId"]
+        ws.call("Runtime.evaluate", contextId=ctx, expression=f"({DRAW_JS})({json.dumps(out)})")
+        return True
+    except (OSError, ConnectionError, RuntimeError, KeyError, ValueError, TypeError, IndexError):
+        return False
     finally:
         if ws:
             ws.close()

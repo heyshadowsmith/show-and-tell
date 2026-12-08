@@ -659,6 +659,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 c = {"label": str(m.get("label") or "")[:120]}
                 if m.get("selector"):
                     c["selector"] = str(m["selector"])[:300]
+                elif isinstance(m.get("gx"), (int, float)) and isinstance(m.get("gy"), (int, float)):
+                    c["gx"], c["gy"] = m["gx"], m["gy"]  # a screen point, e.g. replaying where the user clicked
                 elif isinstance(m.get("x"), (int, float)) and isinstance(m.get("y"), (int, float)):
                     c["x"], c["y"] = max(0, min(100, m["x"])), max(0, min(100, m["y"]))
                 else:
@@ -666,6 +668,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 clean.append(c)
             with LOCK:
                 S["points"] = {"version": S["points"]["version"] + 1, "marks": clean}
+            if (S["canvas"] or {}).get("url"):
+                # The Canvas is the user's own app: draw inside it through Chrome (kit.js isn't there).
+                threading.Thread(target=cdp.draw_in_canvas, args=(f"http://localhost:{CTX['port']}", clean), daemon=True).start()
             return self._send(200, {"ok": True, "marks": len(clean)})
         if path == "/api/status":
             with LOCK:

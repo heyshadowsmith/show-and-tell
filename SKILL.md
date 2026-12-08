@@ -171,7 +171,12 @@ session, e.g. `record.py -- --model small`.
    app), a **↳ the element is …** line follows it: the element's selector, text,
    size, font and padding, and for React, Vue or Svelte dev builds its **source
    file and line**. Go straight there; grep for the selector or text when there's
-   no source.
+   no source. Each event in `events.jsonl` also has the element's exact `path`
+   and screen point (`gx`, `gy`): to show the user what they did, or what you
+   mean, ring those in their app with
+   `record.py --point '[{"selector": "<path>", "label": "1 · you clicked this"}]'`
+   (or `{"gx": …, "gy": …}`). Rings inside the user's app are drawn through Chrome
+   and appear one by one, numbered by the order you give.
 3. Treat the transcript as the user's request, in their own words. Whisper
    makes mistakes with names and code identifiers, so check unusual words
    against what's visible on screen.
