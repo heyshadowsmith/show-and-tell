@@ -387,7 +387,7 @@
  <div class="wrap">
   <div class="head">
   <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
-  <span class="canvas-title"><span id="canvasLabel">Canvas</span></span>
+  <span class="canvas-title"><span id="canvasLabel"></span></span>
   </div>
   <div class="stage" id="stage" data-view="canvas">
     <div class="empty" id="empty">
@@ -894,7 +894,7 @@ function renderCanvas(c) {
   if (!c && canvasNow) {  // cleared
     canvasNow = null; canvasVersion = 0;
     $('canvas').removeAttribute('src');
-    $('canvasLabel').textContent = 'Canvas';
+    $('canvasLabel').textContent = '';
     return;
   }
   if (!c || c.version === canvasVersion) return;
@@ -912,7 +912,7 @@ function renderCanvas(c) {
   } else frame.src = next;
   const label = document.querySelector('.canvas-title');
   label.removeAttribute('data-fresh'); void label.offsetWidth; label.setAttribute('data-fresh', '');
-  $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
+  $('canvasLabel').textContent = c.title || '';  // only the name of what's showing
   if (firstRender) return;  // already there when the page loaded
 }
 
