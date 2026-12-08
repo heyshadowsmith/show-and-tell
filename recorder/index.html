@@ -69,9 +69,9 @@
   .tabs .new { position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--ui-primary); display: none; }
   .tabs .new[data-show] { display: block; }
   .stage iframe#canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--panel); display: none; }
-  .stage .canvas-empty { display: none; }
+  .stage #canvasEmpty { display: none; }
   .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
-  .stage[data-view="canvas"] iframe#canvas:not([src]) ~ .canvas-empty { display: grid; }
+  .stage[data-view="canvas"] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
   .stage[data-view="canvas"] video#screen, .stage[data-view="canvas"] #empty { visibility: hidden; }
   .steps li { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px;
               background: var(--ui-muted); color: var(--ui-muted-foreground); font-size: 14px; font-weight: 500;
