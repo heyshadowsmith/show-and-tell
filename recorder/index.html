@@ -224,6 +224,13 @@
   body[data-rec] h1 .logo .lrec { display: block; animation: rec-blink 1.1s ease-in-out infinite; }
   body[data-rec] h1 .logo .lc { transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }  /* the corners keep breathing */
   @keyframes rec-blink { 50% { opacity: .2; } }
+  /* While a clip is being processed (screenshots, transcript), a scan line sweeps through the
+     capture corners, like the frames being read, and the corners keep breathing. */
+  h1 .logo .lscan { fill: var(--ui-primary); display: none; }
+  body[data-processing]:not([data-rec]) h1 .logo .lb { display: none; }
+  body[data-processing]:not([data-rec]) h1 .logo .lscan { display: block; animation: scan 1.1s ease-in-out infinite alternate; }
+  body[data-processing]:not([data-rec]) h1 .logo .lc { transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
+  @keyframes scan { from { transform: translateY(0); opacity: .55; } to { transform: translateY(11.6px); opacity: 1; } }
   /* The header logo does the same while Claude works. */
   body[data-working] h1 .logo .lc { transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
   body[data-working] h1 .logo .lb { transform-box: fill-box; transform-origin: center; animation: talk 0.9s ease-in-out infinite; }
@@ -270,7 +277,7 @@
 <main>
  <div class="wrap">
   <div class="head">
-  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/></svg>Show &amp; Tell</h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   </div>
   <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
 
@@ -815,6 +822,7 @@ function render(s) {
   const working = s.messages.some((m) => m.state === 'claimed');
   $('working').toggleAttribute('data-show', working);
   document.body.toggleAttribute('data-working', working);
+  document.body.toggleAttribute('data-processing', s.messages.some((m) => m.kind === 'video' && ['queued', 'processing'].includes(m.state)));
   animateFavicon(working);
   $('workingText').textContent = s.status ? s.status : 'Claude is working…';
 
