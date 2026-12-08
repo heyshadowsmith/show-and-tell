@@ -424,23 +424,29 @@ final class StatusView: NSView {
         let st = StatusCtl.shared, t = Date().timeIntervalSince1970
 
         if st.busy {
-            // An indeterminate loading bar across the very top edge: a faint lime track, and
-            // two lime bars sweeping left to right (long, slow sweeps that cover much of the width).
-            let W = bounds.width, top = bounds.maxY
-            lime.withAlphaComponent(0.16).setFill()
-            NSRect(x: 0, y: top - 3, width: W, height: 3).fill()
-            func smooth(_ x: CGFloat) -> CGFloat { let c = min(max(x, 0), 1); return c * c * (3 - 2 * c) }
-            let p = CGFloat((t / 3.6).truncatingRemainder(dividingBy: 1))
-            var bars: [(CGFloat, CGFloat)] = []
-            if p < 0.7 { let q = p / 0.7; bars.append((1.4 * smooth((q - 0.45) / 0.55), 1.4 * smooth(q * 1.1))) }
-            if p > 0.55 { let q = (p - 0.55) / 0.45; bars.append((1.3 * smooth((q - 0.35) / 0.65), 1.3 * smooth(q * 1.1))) }
-            for (a, b) in bars {
-                let x0 = max(0, a * W), x1 = min(W, b * W)
-                guard x1 > x0 else { continue }
-                lime.withAlphaComponent(0.22).setFill()
-                NSBezierPath(roundedRect: NSRect(x: x0 - 4, y: top - 10, width: x1 - x0 + 8, height: 10), xRadius: 5, yRadius: 5).fill()
-                lime.setFill()
-                NSRect(x: x0, y: top - 4, width: x1 - x0, height: 4).fill()
+            // The logo's four capture corners in the screen's four corners, breathing together
+            // like the header logo: L brackets with rounded bends and a soft glow.
+            let b = bounds.insetBy(dx: 9, dy: 9), arm = min(110, b.width * 0.07), r: CGFloat = 16
+            let breath = CGFloat(0.5 + 0.5 * cos(t * 2 * .pi / 2.4))  // 1 → 0 → 1 every 2.4s
+            let alpha = 0.3 + 0.7 * breath
+            let corners: [(NSPoint, NSPoint, NSPoint)] = [  // arm end, bend, other arm end
+                (NSPoint(x: b.minX, y: b.maxY - arm), NSPoint(x: b.minX, y: b.maxY), NSPoint(x: b.minX + arm, y: b.maxY)),
+                (NSPoint(x: b.maxX - arm, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY - arm)),
+                (NSPoint(x: b.maxX, y: b.minY + arm), NSPoint(x: b.maxX, y: b.minY), NSPoint(x: b.maxX - arm, y: b.minY)),
+                (NSPoint(x: b.minX + arm, y: b.minY), NSPoint(x: b.minX, y: b.minY), NSPoint(x: b.minX, y: b.minY + arm)),
+            ]
+            for (w, a) in [(CGFloat(16), 0.16 * alpha), (CGFloat(5.5), alpha)] {
+                lime.withAlphaComponent(a).setStroke()
+                for (p0, bend, p1) in corners {
+                    let path = NSBezierPath()
+                    path.move(to: p0)
+                    path.appendArc(from: bend, to: p1, radius: r)
+                    path.line(to: p1)
+                    path.lineWidth = w
+                    path.lineCapStyle = .round
+                    path.lineJoinStyle = .round
+                    path.stroke()
+                }
             }
             if !st.text.isEmpty {
                 let label = st.text as NSString
