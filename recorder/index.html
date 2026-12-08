@@ -290,12 +290,8 @@
   @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } }
   @keyframes fade-in { from { opacity: 0; } }
   @keyframes pop-in { from { opacity: 0; transform: scale(.94); } }
-  /* Buttons lift a pixel on hover and give a little on press. */
-  [data-slot="button"], .clear-btn, .copy { transition: transform .12s var(--ease-out), background-color .18s, color .18s, border-color .18s, box-shadow .18s, opacity .18s; }
-  [data-slot="button"]:hover:not([data-disabled]):not(:disabled), .clear-btn:hover { transform: translateY(-1px); }
-  [data-slot="button"]:active:not([data-disabled]):not(:disabled), .clear-btn:active, .copy:active { transform: scale(.97); }
-  /* The bottom-right buttons swap in with a soft pop (Record → Discard + Send, and back). */
-  .controls.dock ui-button:not(:has(> [hidden])) [data-slot="button"] { animation: pop-in .22s var(--ease-pop) both; }
+  /* Buttons: colours ease on hover, no movement. */
+  [data-slot="button"], .clear-btn, .copy { transition: background-color .18s, color .18s, border-color .18s, box-shadow .18s, opacity .18s; }
   /* Code blocks: the copy / run button stays quiet until you're over the block. */
   .codeblock .copy { opacity: .55; }
   .codeblock:hover .copy, .copy:focus-visible, .copy[data-done] { opacity: 1; }
