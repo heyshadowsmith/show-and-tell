@@ -11,17 +11,22 @@ import os
 import re
 
 THEME_CSS = """
-.hl-k { color: #c4f141; font-weight: 600; }  /* keywords: the app's lime, the lead colour */
-.hl-f { color: #c4f141; }                    /* function and method names: lime too */
-.hl-t { color: #c4f141; }                    /* HTML tags: lime */
-.hl-pr { color: #c4f141; }                   /* CSS properties: lime */
-.hl-s { color: #ff6ad5; }                    /* strings: hot pink */
-.hl-n { color: #2ee8ff; }                    /* numbers, constants, CSS values: electric cyan */
-.hl-a { color: #b58cff; }                    /* HTML attributes: electric violet */
-.hl-x { color: #ffb238; }                    /* CSS at-rules and variables: electric orange */
-.hl-c { color: #6b717c; font-style: italic; }/* comments stay quiet so the rest can be loud */
-.hl-p { color: #f4f6f8; }
-.hl-o { color: #c4f141; opacity: .7; }       /* operators: softer lime */
+/* Five loud colours, spread across every language so none goes mostly white:
+   lime leads (keywords, calls, tags, properties), with orange, cyan, pink and violet around it. */
+.hl-k  { color: #c4f141; font-weight: 600; }  /* keywords */
+.hl-f  { color: #c4f141; }                    /* function and method calls */
+.hl-t  { color: #c4f141; }                    /* HTML tag names */
+.hl-pr { color: #c4f141; }                    /* CSS properties */
+.hl-ob { color: #ffb238; }                    /* objects before a dot: document, todos, $ */
+.hl-x  { color: #ffb238; }                    /* HTML attributes, CSS variables and at-rules */
+.hl-m  { color: #2ee8ff; }                    /* properties after a dot: .value, .dataset */
+.hl-n  { color: #2ee8ff; }                    /* numbers, constants, CSS selectors, HTML brackets */
+.hl-s  { color: #ff6ad5; }                    /* strings and attribute values */
+.hl-v  { color: #b58cff; }                    /* operators, arrows, CSS value keywords */
+.hl-a  { color: #ffb238; }
+.hl-o  { color: #b58cff; }
+.hl-c  { color: #6b717c; font-style: italic; } /* comments stay quiet */
+.hl-p  { color: #f4f6f8; }
 """
 
 KEYWORDS = {
@@ -63,13 +68,15 @@ def _code(line, lang):
         out.append(html.escape(line[pos:m.start()]))
         kind, text = m.lastgroup, m.group()
         if kind == "w":
-            rest = line[m.end():]
+            rest, before = line[m.end():], line[:m.start()]
             if text in kw:
                 out.append(_span("k", text))
-            elif rest.lstrip().startswith("(") or line[:m.start()].rstrip().endswith(("function", "def", "class", "func")):
+            elif rest.lstrip().startswith("(") or before.rstrip().endswith(("function", "def", "class", "func")):
                 out.append(_span("f", text))
-            elif text[:1].isupper():
-                out.append(_span("n", text))
+            elif before.endswith(".") or before.endswith("?."):
+                out.append(_span("m", text))
+            elif rest.startswith(".") or rest.startswith("?.") or text[:1].isupper() or text == "$":
+                out.append(_span("ob", text))
             else:
                 out.append(html.escape(text))
         else:
@@ -80,14 +87,20 @@ def _code(line, lang):
 
 
 def _css(line):
-    """One line of CSS: selectors, properties, values, at-rules."""
+    """One line of CSS: selectors (cyan), properties (lime), values (cyan numbers, violet keywords), at-rules."""
+    brace = line.find("{")
+    if brace > 0 and ":" not in line[:brace].split("[")[0].replace("::", "").replace(":hover", "").replace(":focus", "") \
+            or (brace > 0 and re.match(r"^\s*[.#\w\[\]*>~+,:()=\"\s-]+$", line[:brace])):
+        sel = line[:brace]
+        lead = sel[:len(sel) - len(sel.lstrip())]
+        return html.escape(lead) + _span("n", sel.strip()) + (" " if sel.endswith(" ") else "") + _css(line[brace:])
     pat = re.compile(r"(?P<c>/\*.*?\*/)|(?P<s>\"[^\"]*\"|'[^']*')|(?P<at>@[\w-]+)"
                      r"|(?P<prop>[\w-]+)(?=\s*:(?!:))|(?P<n>#[0-9a-fA-F]{3,8}\b|-?\d*\.?\d+(?:px|rem|em|%|s|ms|deg|vh|vw|fr)?\b)"
-                     r"|(?P<var>var\(--[\w-]+\)|--[\w-]+)")
+                     r"|(?P<var>var\(--[\w-]+\)|--[\w-]+)|(?P<word>[a-z][\w-]*)")
     out, pos = [], 0
     for m in pat.finditer(line):
         out.append(html.escape(line[pos:m.start()]))
-        kind = {"at": "x", "prop": "pr", "var": "x"}.get(m.lastgroup, m.lastgroup)
+        kind = {"at": "x", "prop": "pr", "var": "x", "word": "v"}.get(m.lastgroup, m.lastgroup)
         out.append(_span(kind, m.group()))
         pos = m.end()
     out.append(html.escape(line[pos:]))
@@ -102,12 +115,15 @@ def _html(line):
         t = m.group()
         if t.startswith("<!--"):
             out.append(_span("c", t))
-        elif t.startswith("<") or t.endswith(">"):
-            out.append(_span("t", t))
+        elif t.startswith("<"):
+            b = "</" if t.startswith("</") else "<"
+            out.append(_span("n", b) + _span("t", t[len(b):]))
+        elif t.endswith(">"):
+            out.append(_span("n", t))
         elif m.group(1):
-            out.append(_span("a", m.group(1)) + _span("o", "=") + _span("s", m.group(3)))
+            out.append(_span("x", m.group(1)) + _span("v", "=") + _span("s", m.group(3)))
         else:
-            out.append(" " + _span("a", m.group(4)))
+            out.append(" " + _span("x", m.group(4)))
         pos = m.end()
     out.append(html.escape(line[pos:]))
     return "".join(out)
