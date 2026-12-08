@@ -579,6 +579,27 @@ if CommandLine.arguments.contains("--status") {
     }
     app.run()
 }
+// overlay --track: no windows, no hotkeys. Just report clicks and where the pointer rests, for
+// the demo take's follow camera. Quits when stdin closes.
+if CommandLine.arguments.contains("--track") {
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
+        emit(["type": "click"].merging(locate(NSEvent.mouseLocation)) { a, _ in a })
+    }
+    var last = NSEvent.mouseLocation, stillSince = Date(), dwellDone = true
+    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        let p = NSEvent.mouseLocation
+        if hypot(p.x - last.x, p.y - last.y) > 6 { last = p; stillSince = Date(); dwellDone = false }
+        else if !dwellDone && Date().timeIntervalSince(stillSince) > 0.9 {
+            dwellDone = true
+            emit(["type": "dwell"].merging(locate(p)) { a, _ in a })
+        }
+    }
+    DispatchQueue.global().async {
+        while readLine() != nil {}
+        DispatchQueue.main.async { exit(0) }
+    }
+    app.run()
+}
 registerHotKey(kVK_ANSI_D, id: 1)
 registerHotKey(kVK_ANSI_R, id: 2)
 Ctl.shared.setup()
