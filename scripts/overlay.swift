@@ -337,20 +337,18 @@ final class DockView: NSView {
         if sendRect.contains(p) { Ctl.shared.hotkey(2) }
         else if discardRect.contains(p) { emit(["type": "discard"]) }
     }
-    // The panel never becomes active, so cursor rects don't apply: set the hand cursor ourselves.
-    func track(_ e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        let h: String? = sendRect.contains(p) ? "send" : discardRect.contains(p) ? "discard" : nil
-        (h == nil ? NSCursor.arrow : NSCursor.pointingHand).set()
+    // The panel never becomes active, so cursor rects don't apply and exit events get missed.
+    // Instead, poll where the mouse is: show the hand over a button, and hand the cursor
+    // back (once) the moment it leaves, so it never stays a hand over other apps.
+    var handShown = false
+    func pollHover() {
+        guard let w = window, w.isVisible else { return }
+        let m = NSEvent.mouseLocation
+        let local = convert(w.convertPoint(fromScreen: m), from: nil)
+        let h: String? = !w.frame.contains(m) ? nil : sendRect.contains(local) ? "send" : discardRect.contains(local) ? "discard" : nil
+        if h != nil { NSCursor.pointingHand.set(); handShown = true }
+        else if handShown { NSCursor.arrow.set(); handShown = false }
         if h != hover { hover = h; needsDisplay = true }
-    }
-    override func mouseMoved(with e: NSEvent) { track(e) }
-    override func mouseEntered(with e: NSEvent) { track(e) }
-    override func cursorUpdate(with e: NSEvent) { track(e) }
-    override func mouseExited(with e: NSEvent) { hover = nil; NSCursor.arrow.set(); needsDisplay = true }
-    override func updateTrackingAreas() {
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
     }
 }
 
@@ -371,6 +369,7 @@ func makeDock() {
     dockPanel = p
     dockView = v
     Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in v.needsDisplay = true }
+    Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in v.pollHover() }
     // If the page doesn't say where its buttons are, sit in the bottom-right corner.
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
         guard !v.matched, let screen = NSScreen.main ?? NSScreen.screens.first else { return }

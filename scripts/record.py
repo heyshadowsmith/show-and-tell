@@ -677,7 +677,8 @@ def serve(args, extra):
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=build_overlay, daemon=True).start()
-    threading.Thread(target=status_watch, daemon=True).start()
+    # The screen-wide "Claude is working" light is off: the chat's own indicator is enough.
+    # status_watch() can be started here again to bring it back.
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:
