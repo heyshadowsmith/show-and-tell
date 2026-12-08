@@ -43,7 +43,16 @@ PUPPET_JS = r"""(() => {
     #sat-cap b { color: #c4f141; }
     .sat-ripple { position: fixed; z-index: 2147483646; pointer-events: none; width: 16px; height: 16px; margin: -8px 0 0 -8px;
       border: 3px solid #c4f141; border-radius: 50%; animation: sat-rip .6s ease-out forwards; }
-    @keyframes sat-rip { to { transform: scale(4); opacity: 0; } }`;
+    @keyframes sat-rip { to { transform: scale(4); opacity: 0; } }
+    .sat-key { position: fixed; z-index: 2147483647; pointer-events: none; display: flex; align-items: center; gap: 6px;
+      padding: 6px 12px 6px 8px; border-radius: 10px; background: #c4f141; color: #0b0d12; font: 700 15px system-ui, sans-serif;
+      box-shadow: 0 6px 0 #8fb52c, 0 10px 24px rgba(0,0,0,.45); animation: sat-key-in .9s cubic-bezier(.3,.1,.2,1) forwards; }
+    .sat-key kbd { font: 700 13px ui-monospace, Menlo, monospace; background: #0b0d12; color: #c4f141; border-radius: 6px; padding: 2px 7px; }
+    @keyframes sat-key-in { 0% { transform: translateY(6px) scale(.9); opacity: 0; } 15% { transform: none; opacity: 1; }
+      30% { transform: translateY(4px); box-shadow: 0 2px 0 #8fb52c, 0 6px 16px rgba(0,0,0,.4); }
+      45% { transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+    .sat-flash { animation: sat-flash .9s ease-out; }
+    @keyframes sat-flash { 0% { box-shadow: 0 0 0 0 rgba(196,241,65,.9); } 100% { box-shadow: 0 0 0 14px rgba(196,241,65,0); } }`;
   document.head.append(st);
   const c = document.createElement('div');
   c.id = 'sat-cursor';
@@ -63,6 +72,31 @@ PUPPET_JS = r"""(() => {
     say(text) { cap.textContent = text || ''; cap.style.opacity = text ? 1 : 0; this.place(); },
     ripple(x, y) { const r = document.createElement('div'); r.className = 'sat-ripple'; r.style.left = x + 'px'; r.style.top = y + 'px';
                    document.body.append(r); setTimeout(() => r.remove(), 700); },
+    // Where the end of the typed text is in a text field, so the zoom and cursor can follow it.
+    caret(sel) {
+      const el = (sel && document.querySelector(sel)) || document.activeElement;
+      if (!el || !('value' in el)) return null;
+      const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      const ctx = (this._m ||= document.createElement('canvas').getContext('2d'));
+      ctx.font = cs.font;
+      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth);
+      const x = Math.min(r.left + pad + ctx.measureText(el.value).width - el.scrollLeft, r.right - 6);
+      return [x, r.top + r.height / 2];
+    },
+    // A key press shows as a keycap on the element it acts on, which flashes.
+    key(label, glyph) {
+      const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+      const host = el ? (el.closest('form') || el) : null;
+      const r = host ? host.getBoundingClientRect() : { right: innerWidth / 2, top: innerHeight / 2, height: 0 };
+      const k = document.createElement('div');
+      k.className = 'sat-key';
+      k.innerHTML = `<kbd>${glyph}</kbd>${label}`;
+      k.style.left = Math.min(r.right - 10, innerWidth - 140) + 'px';
+      k.style.top = Math.max(8, r.top - 46) + 'px';
+      document.body.append(k);
+      setTimeout(() => k.remove(), 950);
+      if (host) { host.classList.remove('sat-flash'); void host.offsetWidth; host.classList.add('sat-flash'); }
+    },
     rect(sel) { const el = document.querySelector(sel); if (!el) return null; el.scrollIntoView({ block: 'nearest' });
                 const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
     done() { c.remove(); cap.remove(); delete window.__satPuppet; },
@@ -173,7 +207,7 @@ def run(origin, steps, out_mp4):
         def zoom(on, x=0, y=0):
             # Scale the Canvas iframe around the target; the target stays put, so input coordinates still hold.
             expr = ("(() => { const f = document.getElementById('canvas');"
-                    " f.style.transition = 'transform .6s cubic-bezier(.3,.1,.2,1)';"
+                    " f.style.transition = 'transform .6s cubic-bezier(.3,.1,.2,1), transform-origin .5s linear';"
                     f" f.style.transformOrigin = '{x}px {y}px'; f.style.transform = '{'scale(1.75)' if on else 'none'}'; }})()")
             s.call("Runtime.evaluate", expression=expr)
 
@@ -202,12 +236,22 @@ def run(origin, steps, out_mp4):
                 js(f"__satPuppet.ripple({cx}, {cy})")
                 time.sleep(0.5)
             if step.get("type") is not None:
-                for ch in str(step["type"]):
+                text = str(step["type"])
+                for i, ch in enumerate(text):
                     s.call("Input.insertText", text=ch)
-                    time.sleep(0.055)
-                time.sleep(0.4)
+                    if i % 3 == 2 or i == len(text) - 1:  # keep the typing in focus
+                        pt = js(f"__satPuppet.caret({json.dumps(step.get('into'))})")
+                        if pt:
+                            js(f"__satPuppet.move({pt[0] + 4}, {pt[1] + 6})")
+                            if zoomed:
+                                zoom(True, pt[0], pt[1])
+                    time.sleep(0.05)
+                time.sleep(0.5)
             if step.get("key"):
                 k = step["key"]
+                glyph = {"Enter": "⏎", "Escape": "esc", "Tab": "⇥", "Backspace": "⌫"}.get(k, k)
+                js(f"__satPuppet.key({json.dumps(k)}, {json.dumps(glyph)})")
+                time.sleep(0.25)
                 code = {"Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8}.get(k, 0)
                 text = {"Enter": "\r", "Tab": "\t"}.get(k)
                 down = dict(type="keyDown", key=k, code=k, windowsVirtualKeyCode=code)
