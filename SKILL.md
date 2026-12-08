@@ -3,7 +3,7 @@ name: show-and-tell
 description: Record the user's screen and voice, with clicks, pointing and on-screen drawing marked (or take an existing .mp4/.mov/.webm), then turn it into a prompt of screenshots taken whenever the screen changes plus a timestamped Whisper transcript. Use when the user says "show and tell", "record a video prompt", "let me show you", "I'll record my screen", or gives a screen recording to work from.
 ---
 
-# Show and tell
+# Show & Tell
 
 Turns a screen recording into something you can read: a screenshot each time the
 screen changes, and a transcript of what the user said, interleaved by time in

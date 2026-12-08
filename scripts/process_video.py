@@ -217,7 +217,7 @@ def transcribe(audio_source, model_name, language):
 
 def write_prompt(out_dir, source, duration, frames, segments, transcript_note, events=(), shot_size=(0, 0)):
     lines = [
-        "# Show and tell clip",
+        "# Show & Tell clip",
         "",
         f"Source: `{source}`  ",
         f"Length: {fmt_ts(duration)} · {len(frames)} screenshots · {len(segments)} transcript segments",
