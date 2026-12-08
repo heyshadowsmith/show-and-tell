@@ -311,12 +311,14 @@
   .shortcuts li:hover svg { transform: translateY(-1px) rotate(-6deg); }
   /* The empty chat shows the logo, with its bars gently "talking" to invite a clip. */
   .welcome-logo { width: 46px; height: 46px; overflow: visible; }
-  .welcome-logo .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .welcome-logo .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+                     transform-origin: 16px 16px; animation: corners 2.4s ease-in-out infinite; }
   .welcome-logo .lb { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: talk 1.8s ease-in-out infinite; }
   .welcome-logo .b1 { animation-delay: -.6s; } .welcome-logo .b3 { animation-delay: -1.1s; }
   /* The empty Canvas: the sparkle inside the logo's capture corners, twinkling softly. */
   .canvas-mark { width: 52px; height: 52px; overflow: visible; }
-  .canvas-mark .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .canvas-mark .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+                    transform-origin: 16px 16px; animation: corners 2.4s ease-in-out infinite; }
   .canvas-mark .spk path { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: twinkle 2.4s ease-in-out infinite; }
   .canvas-mark .spk .spk2 { animation-delay: -1.2s; }
   @keyframes twinkle { 50% { transform: scale(.88); opacity: .8; } }
