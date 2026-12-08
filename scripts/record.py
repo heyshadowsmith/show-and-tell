@@ -344,8 +344,13 @@ SLASH_LOCAL = {"/cost": [sys.executable, os.path.join(os.path.dirname(os.path.ab
 def run_slash(m):
     """Play on a `/cost` block: run the page's own script for it and hand the output to Claude."""
     prompt = os.path.join(m["dir"], "prompt.md")
+    cmd = list(SLASH_LOCAL[m["text"].split()[0]])
+    with LOCK:
+        sid = S.get("claude_session")
+    if sid:
+        cmd += ["--session", sid]  # the session that last listened, not the one that started the page
     try:
-        p = subprocess.run(SLASH_LOCAL[m["text"].split()[0]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, timeout=60)
         out, code = p.stdout.decode("utf-8", "replace"), p.returncode
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -750,8 +755,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         # --- from Claude Code
         if path == "/api/claim":
+            sid = str(json.loads(body or b"{}").get("claude_session") or "")
             with LOCK:
                 S["claude_seen"] = time.time()
+                if re.fullmatch(r"[\w-]{8,80}", sid):
+                    S["claude_session"] = sid  # the Claude Code session listening now (for /cost)
                 ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
                 for m in ready:
                     m["state"] = "answered" if m.get("hidden") else "claimed"  # notes need no reply
@@ -1027,7 +1035,9 @@ def wait(args, extra):
     log(f"Waiting for the next message at {url}")
     while True:
         try:
-            got = api(session, "/api/claim", {})
+            # Tell the page which Claude Code session is listening, so /cost prices this one even
+            # when the page outlives the session that started it.
+            got = api(session, "/api/claim", {"claude_session": os.environ.get("CLAUDE_CODE_SESSION_ID", "")})
         except urllib.error.HTTPError as e:
             if e.code == 410:
                 log("The user ended the conversation.")
