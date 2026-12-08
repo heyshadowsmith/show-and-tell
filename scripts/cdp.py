@@ -11,6 +11,7 @@ Standard library only, so it carries a tiny WebSocket client.
 import base64
 import json
 import os
+import re
 import socket
 import struct
 import urllib.request
@@ -37,6 +38,7 @@ INFO_FN = r"""function () {
   let source = null;
   for (let e = el; e && !source; e = e.parentElement) {
     const d = e.dataset || {};
+    if (d.astroSourceFile) { source = d.astroSourceFile + (d.astroSourceLoc ? ':' + d.astroSourceLoc : ''); break; }  // Astro dev
     const attr = d.source || d.loc || d.inspectorRelativePath || d.inspPath;
     if (attr) { source = attr + (d.inspectorLine ? ':' + d.inspectorLine : ''); break; }
     const fk = Object.keys(e).find((k) => k.startsWith('__reactFiber$'));
@@ -63,6 +65,31 @@ INFO_FN = r"""function () {
     page: location.href, inCanvas: window.top !== window,
   };
 }"""
+
+
+def source_from_html(info):
+    """Some dev servers (Astro) put the source file and line in the HTML they serve, then
+    strip it from the live page. Find the element's text in that HTML and take the source
+    of the closest tag that has one."""
+    page, text = info.get("page", ""), (info.get("text") or "").strip()
+    if not page.startswith(("http://localhost", "http://127.0.0.1")) or not text:
+        return None
+    try:
+        with urllib.request.urlopen(page, timeout=2) as r:
+            doc = r.read(2_000_000).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return None
+    words = text.split()
+    for probe in (text, " ".join(words[:4]), words[0] if words else ""):
+        i = doc.find(probe) if probe else -1
+        if i < 0:
+            i = doc.lower().find(probe.lower()) if probe else -1
+        if i >= 0:
+            found = list(re.finditer(r'data-astro-source-file="([^"]+)"\s+data-astro-source-loc="([^"]+)"', doc[:i]))
+            if found:
+                f, loc = found[-1].groups()
+                return f"{f}:{loc}"
+    return None
 
 
 class WS:
@@ -173,6 +200,8 @@ def element_at(gx, gy, origin):
         obj = ws.call("DOM.resolveNode", backendNodeId=hit["backendNodeId"])["object"]
         res = ws.call("Runtime.callFunctionOn", objectId=obj["objectId"], functionDeclaration=INFO_FN, returnByValue=True)
         info = res.get("result", {}).get("value")
+        if info and info.get("inCanvas") and not info.get("source"):
+            info["source"] = source_from_html(info)
         return info if info and info.get("inCanvas") else None  # only what's in the Canvas, not the recorder itself
     except (OSError, ConnectionError, RuntimeError, KeyError, ValueError, TypeError):
         return None
