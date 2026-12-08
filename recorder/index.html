@@ -128,6 +128,8 @@
   .copy { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--ui-border); border-radius: 6px; background: var(--panel-2); color: var(--ui-muted-foreground); cursor: pointer; }
   .copy:hover { color: var(--ui-foreground); }
   .copy:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 1px; }
+  .copy.run { color: var(--ui-primary); }
+  .copy.run:disabled { cursor: default; }
   .copy[data-done] { color: var(--ui-primary); border-color: var(--ui-primary); }
   .copy svg { width: 15px; height: 15px; }
   .cmd { width: min(100%, 420px); text-align: left; }
@@ -318,9 +320,20 @@ function alertMsg(title, text) {
 let toastTimer;
 const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const CHECK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+const RUN_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>';
 document.addEventListener('click', async (e) => {
   const btn = e.target.closest('.copy');
   if (!btn) return;
+  if (btn.classList.contains('run')) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const command = btn.parentElement.querySelector('code').textContent.trim().replace(/^!\s*/, '');
+    const r = await fetch('/api/run', { method: 'POST', headers: { 'X-Show-And-Tell': '1' }, body: JSON.stringify({ command }) }).catch(() => null);
+    if (!r || !r.ok) { btn.disabled = false; return toast('Could not run the command'); }
+    btn.innerHTML = CHECK_ICON; btn.dataset.done = ''; btn.setAttribute('aria-label', 'Ran'); btn.title = 'Ran';
+    poll();
+    return;
+  }
   try { await navigator.clipboard.writeText(btn.parentElement.querySelector('code').textContent); }
   catch { return toast('Could not copy'); }
   btn.innerHTML = CHECK_ICON; btn.dataset.done = ''; btn.setAttribute('aria-label', 'Copied');
@@ -519,8 +532,11 @@ function markdown(src) {
       flush();
       const code = [];
       while (++i < lines.length && !/^```/.test(lines[i])) code.push(lines[i]);
+      // A block that starts with "!" is a command: it gets a run button in place of copy.
+      const run = /^!/.test(code.join('\n').trim());
       out.push('<div class="codeblock"><pre><code>' + esc(code.join('\n')) + '</code></pre>'
-        + '<button type="button" class="copy" aria-label="Copy" title="Copy">' + COPY_ICON + '</button></div>');
+        + (run ? '<button type="button" class="copy run" aria-label="Run command" title="Run command">' + RUN_ICON + '</button>'
+               : '<button type="button" class="copy" aria-label="Copy" title="Copy">' + COPY_ICON + '</button>') + '</div>');
       continue;
     }
     let m;
