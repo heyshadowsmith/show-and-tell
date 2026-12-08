@@ -308,7 +308,7 @@ final class DockView: NSView {
 
         (hover == "send" ? recRed.blended(withFraction: 0.1, of: .white)! : recRed).setFill()
         NSBezierPath(roundedRect: sendRect, xRadius: 6, yRadius: 6).fill()
-        let sl = "Send to Claude" as NSString
+        let sl = "Send" as NSString
         let sAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
         let tAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
         let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)

@@ -458,10 +458,10 @@
         Share screen</button></ui-button>
       <ui-button id="btnStart"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
-        <span id="startLabel">Record a clip</span></button></ui-button>
+        <span id="startLabel">Record</span></button></ui-button>
       <ui-button id="btnStop"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>
-        Send to Claude<span class="rec-time"><i></i><span id="timer">00:00</span></span></button></ui-button>
+        Send<span class="rec-time"><i></i><span id="timer">00:00</span></span></button></ui-button>
   </div>
 </aside>
 
@@ -673,7 +673,7 @@ async function stop() {
   await fetch(`/api/finish?id=${c.id}`, { method: 'POST', body: JSON.stringify({ duration, t0: c.t0, surface: c.surface }) }).catch(() => {});
   if (c.failed) alertMsg('Some of the clip failed to upload,', 'so it may have gaps.');
   busy = false;
-  if (screenStream) { setStep(2); $('startLabel').textContent = 'Record another clip'; toast('Sent to Claude'); }
+  if (screenStream) { setStep(2); $('startLabel').textContent = 'Record'; toast('Sent to Claude'); }
   poll();
 }
 
