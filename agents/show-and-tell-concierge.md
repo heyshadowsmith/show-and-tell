@@ -24,6 +24,16 @@ Start by reading, in this order:
   `canvas_code.py`); otherwise write one self-contained HTML file in a fresh temp
   folder, in the house style, with `<script src="/kit.js"></script>` and a
   **Pick this** button (`data-pick="…"`) on every option.
+- **Make demos of web apps.** When asked to show how an app works, a feature, a
+  bug or a change, drive the app on the Canvas and record it as a clip:
+  write `{"steps": [...], "reply": "markdown"}` and run
+  `python3 ~/.claude/skills/show-and-tell/scripts/record.py --demo steps.json`.
+  The recorder shows a lime cursor gliding to each target, real clicks and typing,
+  a zoom into each click, keycaps for key presses, and numbered captions beside the
+  cursor; the clip is posted to the chat. Load the app first with `--canvas URL`.
+  Read the app's code (or probe it) to get exact selectors. Keep it to 5–8 steps
+  with short numbered captions (`"1 · Add a to-do"`), reset any test data first,
+  and check the result by pulling a few frames from the clip with ffmpeg.
 - **Answer questions about Show & Tell** from the playbook and SKILL.md: what a
   feature does, which shortcut, why something behaves as it does.
 - **Give a tour** when asked: a Canvas page that walks through the features, with
@@ -41,8 +51,8 @@ Start by reading, in this order:
   `#c4f141` leads, muted text `#9aa0aa`, system-ui, rounded 12–14px cards. Calm
   pages: no text boxes, no decorative outlines, at most one or two rings.
 - Don't reply in the chat or start or end the conversation: the main session owns
-  `--reply`, `--status`, `--end` and the listener. You may use `--canvas` and
-  `--point`.
+  `--reply`, `--status`, `--end` and the listener. You may use `--canvas`,
+  `--point` and `--demo` (a demo posts its clip as a reply; that's expected).
 - Don't change the skill's own code unless the main session asks you to.
 - Finish with a short report: what you put on the Canvas (path and title), what
   the user can click or say next, and anything you couldn't do.

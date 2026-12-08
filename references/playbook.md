@@ -36,6 +36,7 @@ in the chat or a new tab: `record.py --canvas FILE|URL --title "…"`.
 | to see their app | `--canvas http://localhost:PORT` (their dev server, live) |
 | a new screen | grey wireframes, the part under discussion in lime |
 | how things connect | an SVG diagram with numbered boxes |
+| to see how something works in their app | a **demo clip**: `record.py --demo steps.json` (Claude drives the app with a cursor, zoom, keycaps and captions, and posts the recording) |
 
 Pick buttons and Start / Skip arrive as typed messages: `From the Canvas (<title>): …`.
 Act on them and show the next version. No text boxes in Canvas pages; the user
