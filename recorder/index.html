@@ -469,8 +469,10 @@ async function start() {
   alertMsg('');
   inner('btnStart').hidden = true;
   inner('btnChange').hidden = true;
+  // The 3-2-1 goes across the whole screen (status overlay); this page shows its own only as a fallback.
+  const screenWide = await fetch('/api/countdown', { method: 'POST' }).then((r) => r.json()).then((j) => j.overlay).catch(() => false);
   const cd = $('countdown');
-  cd.style.display = 'grid';
+  if (!screenWide) cd.style.display = 'grid';
   for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise((r) => setTimeout(r, 800)); }
   cd.style.display = 'none';
 

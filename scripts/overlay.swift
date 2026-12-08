@@ -262,8 +262,142 @@ InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
     return noErr
 }, 1, &spec, nil, nil)
 
+
+// MARK: - Status mode (overlay --status)
+//
+// Runs for the whole conversation, separate from the recording overlay. It reads
+// commands on stdin, one per line, and draws on every screen, click-through:
+//   countdown N   big 3-2-1 before a clip starts
+//   busy TEXT     a lime light sweeping around the screen edge, and a pill with TEXT
+//   idle          hide the busy indicator
+final class StatusView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.clear.set()
+        dirtyRect.fill()
+        let st = StatusCtl.shared, t = Date().timeIntervalSince1970
+
+        if st.busy {
+            // The whole edge glows faintly; a bright segment runs around it.
+            let edge = bounds.insetBy(dx: 3, dy: 3)
+            let path = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
+            path.lineWidth = 5
+            lime.withAlphaComponent(0.18).setStroke()
+            path.stroke()
+            let perimeter = 2 * (edge.width + edge.height)
+            let seg = perimeter * 0.16
+            let phase = CGFloat((t * 900).truncatingRemainder(dividingBy: Double(perimeter)))
+            for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
+                let p = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
+                p.lineWidth = w
+                p.lineCapStyle = .round
+                p.setLineDash([seg, perimeter - seg], count: 2, phase: -phase)
+                lime.withAlphaComponent(a).setStroke()
+                p.stroke()
+            }
+            if !st.text.isEmpty {
+                let label = st.text as NSString
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
+                let size = label.size(withAttributes: attrs)
+                let pill = NSRect(x: bounds.midX - size.width / 2 - 34, y: 34, width: size.width + 52, height: size.height + 16)
+                NSColor(white: 0.08, alpha: 0.92).setFill()
+                let bg = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
+                bg.fill()
+                lime.withAlphaComponent(0.6).setStroke()
+                bg.lineWidth = 1.5
+                bg.stroke()
+                // A small spinning arc before the text.
+                let c = NSPoint(x: pill.minX + 20, y: pill.midY)
+                let start = CGFloat((t * 360).truncatingRemainder(dividingBy: 360))
+                let arc = NSBezierPath()
+                arc.appendArc(withCenter: c, radius: 6.5, startAngle: -start, endAngle: -start - 270, clockwise: true)
+                arc.lineWidth = 2.2
+                arc.lineCapStyle = .round
+                lime.setStroke()
+                arc.stroke()
+                label.draw(at: NSPoint(x: pill.minX + 36, y: pill.minY + 8), withAttributes: attrs)
+            }
+        }
+
+        if let n = st.countdown {
+            NSColor(white: 0, alpha: 0.35).setFill()
+            bounds.fill()
+            let label = "\(n)" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 220, weight: .bold), .foregroundColor: lime]
+            let size = label.size(withAttributes: attrs)
+            label.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2), withAttributes: attrs)
+        }
+    }
+}
+
+final class StatusCtl {
+    static let shared = StatusCtl()
+    var views: [StatusView] = []
+    var busy = false
+    var text = ""
+    var countdown: Int? = nil
+    var countdownTimer: Timer? = nil
+
+    func setup() {
+        for screen in NSScreen.screens {
+            let p = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.level = .screenSaver
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.setFrame(screen.frame, display: false)
+            let v = StatusView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            p.contentView = v
+            p.orderFrontRegardless()
+            views.append(v)
+        }
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in
+            if self.busy || self.countdown != nil { self.redraw() }
+        }
+    }
+
+    func redraw() { for v in views { v.needsDisplay = true } }
+
+    func command(_ line: String) {
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let cmd = parts.first else { return }
+        let arg = parts.count > 1 ? parts[1] : ""
+        switch cmd {
+        case "busy":
+            busy = true; text = arg
+        case "idle":
+            busy = false; text = ""
+        case "countdown":
+            var n = Int(arg) ?? 3
+            countdown = n
+            countdownTimer?.invalidate()
+            countdownTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { t in
+                n -= 1
+                if n <= 0 { self.countdown = nil; t.invalidate() } else { self.countdown = n }
+                self.redraw()
+            }
+        default:
+            break
+        }
+        redraw()
+    }
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
+if CommandLine.arguments.contains("--status") {
+    StatusCtl.shared.setup()
+    DispatchQueue.global().async {
+        while let line = readLine() {
+            DispatchQueue.main.async { StatusCtl.shared.command(line.trimmingCharacters(in: .whitespaces)) }
+        }
+        DispatchQueue.main.async { exit(0) }
+    }
+    app.run()
+}
 registerHotKey(kVK_ANSI_D, id: 1)
 registerHotKey(kVK_ANSI_R, id: 2)
 Ctl.shared.setup()

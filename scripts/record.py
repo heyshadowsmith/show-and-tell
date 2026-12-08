@@ -183,6 +183,50 @@ def start_overlay(m):
     threading.Thread(target=read, daemon=True).start()
 
 
+# The status overlay runs for the whole conversation: a screen-wide 3-2-1 before
+# each clip, and a lime light around the screen edge with what Claude is doing.
+STATUS = {"proc": None, "shown": None}
+
+
+def status_overlay(line):
+    """Send one command (countdown N / busy TEXT / idle) to the status overlay, starting it if needed."""
+    if not os.path.exists(OVERLAY_BIN):
+        return False
+    proc = STATUS["proc"]
+    if not proc or proc.poll() is not None:
+        try:
+            proc = STATUS["proc"] = subprocess.Popen([OVERLAY_BIN, "--status"], stdin=subprocess.PIPE,
+                                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        except OSError as e:
+            log(f"Status overlay didn't start: {e}")
+            return False
+        STATUS["shown"] = None
+    try:
+        proc.stdin.write(line.replace("\n", " ") + "\n")
+        proc.stdin.flush()
+        return True
+    except OSError:
+        return False
+
+
+def status_watch():
+    """Mirror Claude's working state onto the status overlay."""
+    while not S["ended"]:
+        with LOCK:
+            working = any(m.get("state") == "claimed" for m in S["messages"])
+            want = ("busy " + (S["status"] or "Claude is working…")) if working else "idle"
+        if want != STATUS["shown"] and (working or STATUS["proc"]):
+            if status_overlay(want):
+                STATUS["shown"] = want
+        time.sleep(0.3)
+    proc = STATUS["proc"]
+    if proc and proc.poll() is None:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+
+
 def stop_overlay(m):
     proc = m.pop("_overlay", None)
     if proc and proc.poll() is None:
@@ -483,6 +527,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     S["messages"].remove(m)
                 shutil.rmtree(m["dir"], ignore_errors=True)
             return self._send(200, {"ok": True})
+        if path == "/api/countdown":
+            # The page asks for the 3-2-1 across the whole screen; it shows its own if this fails.
+            return self._send(200, {"overlay": status_overlay("countdown 3")})
         if path == "/api/text":
             text = (json.loads(body or b"{}").get("text") or "").strip()
             if not text:
@@ -610,6 +657,7 @@ def serve(args, extra):
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=build_overlay, daemon=True).start()
+    threading.Thread(target=status_watch, daemon=True).start()
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:
