@@ -392,7 +392,12 @@ async function setup(auto) {
   });
   lockSwitches(true);
   setStep(2);
-  if ($('optSys').checked && !screenStream.getAudioTracks().length) {
+  if ($('optSys').checked && !screenStream.getAudioTracks().length && new URLSearchParams(location.search).has('auto')) {
+    // This window picks the screen automatically, which skips the picker's "share system audio"
+    // box, so Chrome never gives us computer audio here. Say so once and turn the switch off.
+    $('optSys').checked = false; saveSettings();
+    alertMsg('Computer audio is off in this window.', 'This window picks your screen automatically, which skips Chrome\'s "share system audio" option. Your microphone is still recorded.');
+  } else if ($('optSys').checked && !screenStream.getAudioTracks().length) {
     alertMsg('No computer audio.', 'Chrome is not sharing system audio, so only your microphone will be recorded. Click Change screen and tick "Also share system audio" in the picker to include it.');
   }
 }
