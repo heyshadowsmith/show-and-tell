@@ -15,7 +15,7 @@ All paths below are relative to this skill's folder (normally
 
 ## 1. First run only: setup
 
-If `~/.video-prompt/venv/bin/python` does not exist, run:
+If `~/.show-and-tell/venv/bin/python` does not exist, run:
 
 ```bash
 bash ~/.claude/skills/show-and-tell/scripts/setup.sh
@@ -82,7 +82,7 @@ conversation yourself: `record.py --end`.
 ## 2b. Using an existing video
 
 ```bash
-~/.video-prompt/venv/bin/python ~/.claude/skills/show-and-tell/scripts/process_video.py "/path/to/video.mp4"
+~/.show-and-tell/venv/bin/python ~/.claude/skills/show-and-tell/scripts/process_video.py "/path/to/video.mp4"
 ```
 
 The output goes to `<video>_prompt/` next to the video, and the last line printed is the
@@ -130,7 +130,7 @@ See `references/output-format.md` for the files that are produced.
 
 The user doesn't want recordings or screenshots kept.
 
-- Video conversation: the whole session folder (`~/video-prompts/<date_time>/`)
+- Video conversation: the whole session folder (`~/.show-and-tell/recordings/<date_time>/`)
   is deleted automatically when the conversation ends (you run `record.py --end`, or the user closes the page). Don't
   delete clip folders mid-conversation: the thread plays them back.
 - Existing video: once you've read everything, `rm -rf "<video>_prompt"`.

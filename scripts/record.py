@@ -42,8 +42,8 @@ from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
-VENV_PY = os.path.expanduser("~/.video-prompt/venv/bin/python")
-HOME_DIR = os.path.expanduser("~/.video-prompt")
+VENV_PY = os.path.expanduser("~/.show-and-tell/venv/bin/python")
+HOME_DIR = os.path.expanduser("~/.show-and-tell")
 SETTINGS_PATH = os.path.join(HOME_DIR, "settings.json")
 SESSION_PATH = os.path.join(HOME_DIR, "session.json")
 SETTING_KEYS = ("mic", "sys")  # the page's Microphone and Computer audio switches
@@ -586,7 +586,7 @@ def start_session(args, extra):
         session = live_session()
         if session:
             return session
-    sys.exit("The conversation server didn't start. See ~/.video-prompt/session.log")
+    sys.exit("The conversation server didn't start. See ~/.show-and-tell/session.log")
 
 
 OPEN_CHROME_WINDOW = """
@@ -668,7 +668,7 @@ def post(path, text):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out-root", default=os.path.expanduser("~/video-prompts"))
+    ap.add_argument("--out-root", default=os.path.expanduser("~/.show-and-tell/recordings"))
     ap.add_argument("--no-open", action="store_true", help="don't open the browser automatically")
     ap.add_argument("--keep", action="store_true", help="keep the recordings when the conversation ends")
     ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
@@ -689,6 +689,10 @@ def main():
         session = live_session()
         if session:
             api(session, "/api/end", {})
+            for _ in range(100):  # wait for the server to shut down, so a new session doesn't find it
+                time.sleep(0.1)
+                if not live_session():
+                    break
         return
     wait(args, extra)
 

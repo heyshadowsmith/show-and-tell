@@ -278,7 +278,7 @@ def main():
                     help="fraction of the screen that must change to take a new screenshot (default 0.02). "
                          "Lower = more screenshots.")
     ap.add_argument("--max-width", type=int, default=1600, help="max screenshot width in pixels")
-    ap.add_argument("--model", default=os.environ.get("VIDEO_PROMPT_MODEL", "base"),
+    ap.add_argument("--model", default=os.environ.get("SHOW_AND_TELL_MODEL", "base"),
                     help="Whisper model: tiny, base, small, medium, large-v3 (default base)")
     ap.add_argument("--language", help="force a language code, e.g. en")
     ap.add_argument("--no-transcript", action="store_true")

@@ -6,7 +6,7 @@
 - A Chromium browser (Chrome, Arc, Edge, Brave) for the recorder. Safari and Firefox
   work too, but Chrome gives the most reliable screen and tab audio capture.
 
-`scripts/setup.sh` creates `~/.video-prompt/venv` with `faster-whisper` and `numpy`.
+`scripts/setup.sh` creates `~/.show-and-tell/venv` with `faster-whisper` and `numpy`.
 Whisper models are cached by Hugging Face in `~/.cache/huggingface/`.
 
 ## Common problems

@@ -22,14 +22,14 @@ bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg + faster-whisper
 
 In Claude Code:
 
-- "show and tell" (or "record a video prompt") opens the recorder. Click **Stop and send to Claude** when you're done.
+- "show and tell" (or "record a video prompt") opens the recorder. Record a clip, click **Send to Claude**, and Claude replies in the same page. Type `!command` in the chat to run a command.
 - "use this video as a prompt: ~/Desktop/bug.mp4" processes an existing file.
 
 Or run the scripts directly:
 
 ```bash
 python3 scripts/record.py                                   # record, then process
-~/.video-prompt/venv/bin/python scripts/process_video.py video.mp4   # existing video
+~/.show-and-tell/venv/bin/python scripts/process_video.py video.mp4   # existing video
 ```
 
 See [SKILL.md](SKILL.md) for how Claude uses it, and [references/](references/) for

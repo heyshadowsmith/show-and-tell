@@ -9,7 +9,7 @@
 | `frames.json` | `[{index, time, timestamp, file}]` for each screenshot |
 | `transcript.json` | `{language, segments: [{start, end, text}]}` (seconds) |
 
-`record.py` also keeps, in `~/video-prompts/<date_time>/`:
+`record.py` also keeps, in `~/.show-and-tell/recordings/<date_time>/`:
 
 | File | What it is |
 |---|---|
@@ -31,7 +31,7 @@ state of the screen are always included.
 ## Overlay events (point and ask, drawing)
 
 While a clip records on macOS, `scripts/overlay.swift` (built once into
-`~/.video-prompt/bin/overlay`) puts a transparent, click-through window over
+`~/.show-and-tell/bin/overlay`) puts a transparent, click-through window over
 every screen. It draws a ripple on each click, a ring when the pointer is held
 still for about a second, and the user's drawings (⌥D on, drag, ⌥D off).
 Because they are drawn on the screen, they appear in the recording itself.
