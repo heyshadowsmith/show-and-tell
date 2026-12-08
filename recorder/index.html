@@ -89,6 +89,7 @@
   @keyframes sweep { to { --sweep: 360deg; } }
   .stage[data-view="canvas"] video#screen, .stage[data-view="canvas"] #empty { visibility: hidden; }
 
+  .stage[data-fit] { flex: none; align-self: center; }
   .stage { position: relative; flex: 1 1 auto; min-height: 0; background: var(--panel); border-radius: 10px; overflow: hidden;
            border: 1px solid var(--ui-border); display: grid; place-items: center; transition: border-color .2s, box-shadow .2s; }
   .stage[data-rec] { border-color: var(--rec); box-shadow: 0 0 0 3px color-mix(in oklab, var(--rec) 25%, transparent); }
@@ -422,9 +423,28 @@ function stopStreams() {
 }
 
 // Back to step 1: stop sharing so the switches can be changed and a screen picked again.
+// Size the stage to the shared screen's shape, as big as fits, so there are no black bars.
+function fitStage() {
+  const v = $('screen'), st = $('stage');
+  if (!v.srcObject || !v.videoWidth || matchMedia('(max-width: 1100px)').matches) {
+    st.style.removeProperty('width'); st.style.removeProperty('height'); st.removeAttribute('data-fit');
+    return;
+  }
+  st.setAttribute('data-fit', '');
+  const ar = v.videoWidth / v.videoHeight;
+  const room = st.parentElement.getBoundingClientRect().bottom - st.getBoundingClientRect().top - 2;
+  const w = Math.min(st.parentElement.clientWidth, room * ar);
+  st.style.width = w + 'px';
+  st.style.height = w / ar + 'px';
+}
+$('screen').addEventListener('loadedmetadata', fitStage);
+$('screen').addEventListener('resize', fitStage);
+addEventListener('resize', fitStage);
+
 function changeScreen() {
   stopStreams();
   $('screen').srcObject = null;
+  fitStage();
   $('empty').style.display = '';
   setStep(1);
 }
