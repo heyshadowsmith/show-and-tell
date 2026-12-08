@@ -105,14 +105,14 @@
   .welcome h3 { margin: 0; color: var(--ui-foreground); font-size: 16px; }
   .welcome p { margin: 0; font-size: 14px; max-width: 30ch; }
 
-  .msg { max-width: 92%; display: grid; gap: 6px; animation: rise .28s ease-out; }
+  .msg { max-width: 92%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; animation: rise .28s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   .msg.user { align-self: flex-end; justify-items: end; }
   .msg.claude { align-self: flex-start; }
   .who { font-size: 12px; color: var(--ui-muted-foreground); display: flex; gap: 8px; align-items: center; }
   .who .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--ui-primary); color: var(--ui-primary-foreground);
                display: grid; place-items: center; font: 700 11px var(--ui-font-sans); }
-  .bubble { border-radius: 14px; padding: 10px 14px; overflow-wrap: anywhere; }
+  .bubble { min-width: 0; max-width: 100%; border-radius: 14px; padding: 10px 14px; overflow-wrap: anywhere; }
   .user .bubble { background: var(--ui-muted); border-bottom-right-radius: 4px; }
   .claude .bubble { background: var(--panel-2); border: 1px solid var(--ui-border); border-bottom-left-radius: 4px; }
   .claude .bubble > :first-child { margin-top: 0; } .claude .bubble > :last-child { margin-bottom: 0; }
