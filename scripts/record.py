@@ -228,6 +228,8 @@ def status_watch():
         with LOCK:
             working = any(m.get("state") == "claimed" for m in S["messages"])
             want = "busy" if working else "idle"  # just the light around the edge; the chat says what Claude is doing
+        if STATUS["proc"] and STATUS["proc"].poll() is not None:
+            STATUS["shown"] = None  # the overlay went away (rebuilt, killed): show the state again
         if want != STATUS["shown"] and (working or STATUS["proc"]):
             if status_overlay(want):
                 STATUS["shown"] = want
