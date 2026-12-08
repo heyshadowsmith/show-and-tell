@@ -375,13 +375,6 @@ def end_session():
 
 # ---------------------------------------------------------------- HTTP
 
-FOOTER = (b'<footer style="all:initial;display:block;clear:both;padding:28px 0 18px;text-align:center;'
-          b'font:12px/1.4 system-ui,sans-serif;color:#6b717c;letter-spacing:.01em">Made by '
-          b'<a href="https://shadowsmith.com" target="_blank" rel="noopener" style="color:#9aa0aa;'
-          b'text-decoration:none;font-weight:600" onmouseover="this.style.color=\'#c4f141\'" '
-          b'onmouseout="this.style.color=\'#9aa0aa\'">Shadow Smith</a> with his voice and his spacebar.</footer>')
-
-
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -490,12 +483,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
             if ctype.startswith("text/") or ctype.endswith(("+xml", "javascript", "json")):
                 ctype += "; charset=utf-8"
-            if ctype.startswith("text/html"):  # every Canvas page ends with the maker's footer
-                with open(full, "rb") as f:
-                    page = f.read()
-                i = page.lower().rfind(b"</body>")
-                page = page[:i] + FOOTER + page[i:] if i >= 0 else page + FOOTER
-                return self._send(200, page, ctype)
             return self._file(full, ctype)
         if path in ("/media/thumb", "/media/video"):
             m = self._msg(url.query)
