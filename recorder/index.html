@@ -151,20 +151,15 @@
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   /* Your webcam, live, so you can frame yourself. It's hidden while recording (the clip gets the
      bubble burned in instead), so it never shows up twice. */
-  /* Camera on: the logo flips over like a card and your face is on the back, filling the whole
-     logo. Recording flips it back (your face is in the clip instead); camera off flips it back too. */
-  .logo-wrap { position: relative; display: inline-grid; flex: none; perspective: 160px; }
-  .logo-wrap > * { grid-area: 1 / 1; backface-visibility: hidden; transition: transform .6s cubic-bezier(.3,1.4,.5,1); }
-  /* The back of the card: your face as a square, framed by the brand's lime capture corners. */
-  .cam-face { width: 36px; height: 36px; position: relative; transform: rotateY(-180deg); }
-  .cam-bubble { position: absolute; inset: 6px; width: 24px; height: 24px; border-radius: 3px; object-fit: cover; transform: scaleX(-1); display: block; background: #11151c; }
-  .cam-corners { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--ui-primary); stroke-width: 2.6;
-                 stroke-linecap: round; stroke-linejoin: round; transform-origin: center; animation: corners 2.4s ease-in-out infinite; }
-  .logo-wrap[data-cam] .logo { transform: rotateY(180deg); }
-  .logo-wrap[data-cam] .cam-face { transform: rotateY(0deg); }
-  body[data-rec] .logo-wrap[data-cam] .logo { transform: none; }
-  body[data-rec] .logo-wrap[data-cam] .cam-face { transform: rotateY(-180deg); }
-  @media (prefers-reduced-motion: reduce) { .logo-wrap > * { transition: none; } }
+  /* Camera on: a big tile at the top of the conversation, like a video call, framed by the lime
+     capture corners. It stays up while you record, so you see yourself and the screen recording
+     catches you live. */
+  .cam-tile { display: none; position: relative; margin: 14px 14px 0; aspect-ratio: 16 / 10; flex: none; }
+  .cam-tile[data-on] { display: block; animation: fade-up .35s var(--ease-out) both; }
+  .cam-tile video { position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); object-fit: cover;
+                    border-radius: 8px; transform: scaleX(-1); background: var(--panel-2); }
+  .cam-tile svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--ui-primary); stroke-width: 3.5;
+                  stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
   /* Download on every clip: top right of the video, shows on hover. */
   .media { position: relative; }
   .media .dl { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
@@ -188,7 +183,7 @@
   .alert b { color: var(--err); }
 
   /* ---------------- conversation */
-  aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; height: 100vh; }
+  aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; height: 100vh; }  /* head, camera tile, thread, dock */
   .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--ui-border); }
   .chat-head h2 { margin: 0; font-family: var(--ui-font-display); font-weight: 500; font-size: 19px; }
   .presence { display: flex; align-items: center; gap: 7px; color: var(--ui-muted-foreground); font-size: 12.5px; }
@@ -418,7 +413,7 @@
 <main>
  <div class="wrap">
   <div class="head">
-  <h1><span class="logo-wrap" id="logoWrap"><span class="cam-face"><video class="cam-bubble" id="camPreview" muted playsinline autoplay aria-label="Your camera"></video><svg class="cam-corners" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 10V3h7M22 3h7v7M29 22v7h-7M10 29H3v-7"/></svg></span><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg></span>Show &amp; Tell</h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   </div>
   <div class="stage" id="stage" data-view="canvas">
     <div class="empty" id="empty">
@@ -465,6 +460,7 @@
     </div>
     <button type="button" class="clear-btn" id="btnClear" title="Empty the conversation and the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="clearLabel">Clear</span></button>
   </div>
+  <div class="cam-tile" id="camTile"><video id="camPreview" muted playsinline autoplay aria-label="Your camera"></video><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M1.5 18V1.5h18M80.5 1.5h18v16.5M98.5 82v16.5h-18M19.5 98.5h-18V82"/></svg></div>
   <div class="thread" id="thread" aria-live="polite">
     <div class="welcome" id="welcome">
       <svg class="welcome-logo" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></svg>
@@ -663,7 +659,6 @@ async function start() {
   const c = clip = { id, recorders: [], uploads: {}, failed: false, discarded: false, surface };
   makeRecorder(c, 'screen', screenStream, pickMime());
   if (micStream) makeRecorder(c, 'mic', micStream, audioMime());
-  if (camStream) makeRecorder(c, 'cam', camStream, pickMime());
   c.recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
   startedAt = Date.now();
   c.t0 = startedAt / 1000; // lines up the overlay's clicks and drawings with the video
@@ -696,7 +691,7 @@ async function toggleCam() {
   const b = inner('btnCam');
   if (camStream) {
     camStream.getTracks().forEach((t) => t.stop()); camStream = null;
-    $('camPreview').srcObject = null; $('logoWrap').removeAttribute('data-cam');
+    $('camPreview').srcObject = null; $('camTile').removeAttribute('data-on');
     b.setAttribute('aria-pressed', 'false'); toast('Camera off');
     localStorage.removeItem('st-cam');
     return;
@@ -704,8 +699,8 @@ async function toggleCam() {
   try {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
   } catch (e) { alertMsg('The camera was blocked.', e.message); return; }
-  $('camPreview').srcObject = camStream; $('logoWrap').setAttribute('data-cam', '');
-  b.setAttribute('aria-pressed', 'true'); toast('Camera on: you’ll be in the clip');
+  $('camPreview').srcObject = camStream; $('camTile').setAttribute('data-on', '');
+  b.setAttribute('aria-pressed', 'true'); toast('Camera on');
   localStorage.setItem('st-cam', '1');
 }
 inner('btnCam').addEventListener('click', toggleCam);
