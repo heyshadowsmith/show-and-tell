@@ -424,20 +424,25 @@ final class StatusView: NSView {
         let st = StatusCtl.shared, t = Date().timeIntervalSince1970
 
         if st.busy {
-            // The logo's four capture corners in the screen's four corners, breathing together
-            // like the header logo: L brackets with rounded bends and a soft glow.
+            // The logo's four capture corners in the screen's four corners. One at a time lights
+            // up, going clockwise (round the clock); the others rest faint.
             let b = bounds.insetBy(dx: 9, dy: 9), arm = min(110, b.width * 0.07), r: CGFloat = 16
-            let breath = CGFloat(0.5 + 0.5 * cos(t * 2 * .pi / 2.4))  // 1 → 0 → 1 every 2.4s
-            let alpha = 0.3 + 0.7 * breath
+            func lit(_ k: Int) -> CGFloat {  // corner k's brightness: on for a beat, then fades
+                let u = CGFloat(((t - Double(k) * 0.6).truncatingRemainder(dividingBy: 2.4) + 2.4)
+                    .truncatingRemainder(dividingBy: 2.4) / 2.4)
+                let on: CGFloat = u < 0.06 ? u / 0.06 : u < 0.3 ? 1 : u < 0.5 ? 1 - (u - 0.3) / 0.2 : 0
+                return 0.22 + 0.78 * on
+            }
             let corners: [(NSPoint, NSPoint, NSPoint)] = [  // arm end, bend, other arm end
                 (NSPoint(x: b.minX, y: b.maxY - arm), NSPoint(x: b.minX, y: b.maxY), NSPoint(x: b.minX + arm, y: b.maxY)),
                 (NSPoint(x: b.maxX - arm, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY), NSPoint(x: b.maxX, y: b.maxY - arm)),
                 (NSPoint(x: b.maxX, y: b.minY + arm), NSPoint(x: b.maxX, y: b.minY), NSPoint(x: b.maxX - arm, y: b.minY)),
                 (NSPoint(x: b.minX + arm, y: b.minY), NSPoint(x: b.minX, y: b.minY), NSPoint(x: b.minX, y: b.minY + arm)),
             ]
-            for (w, a) in [(CGFloat(16), 0.16 * alpha), (CGFloat(5.5), alpha)] {
-                lime.withAlphaComponent(a).setStroke()
-                for (p0, bend, p1) in corners {
+            for (w, glow) in [(CGFloat(16), true), (CGFloat(5.5), false)] {
+                for (k, (p0, bend, p1)) in corners.enumerated() {
+                    let a = lit(k)
+                    lime.withAlphaComponent(glow ? 0.18 * a * a : a).setStroke()
                     let path = NSBezierPath()
                     path.move(to: p0)
                     path.appendArc(from: bend, to: p1, radius: r)
