@@ -1,8 +1,8 @@
 """What this Claude Code session has cost so far, at API prices (the /cost play button).
 
 Reads the session's transcript (~/.claude/projects/*/<session id>.jsonl, the id from
-CLAUDE_CODE_SESSION_ID, else the most recently written transcript), adds up the usage
-of each model call once, and prices it per model.
+--session or CLAUDE_CODE_SESSION_ID), adds up the usage of each model call once, and
+prices it per model. Without an id it finds, it says so rather than guess another session.
 
   session_cost.py [--session ID]
 """
@@ -11,7 +11,6 @@ import glob
 import json
 import os
 import sys
-import time
 
 # $ per million tokens: input, output, cache read. Cache writes are priced from input:
 # 1.25x for the 5-minute cache, 2x for the 1-hour cache.
@@ -26,13 +25,10 @@ PRICES = {
 
 
 def find_transcript(sid):
-    root = os.path.expanduser("~/.claude/projects")
-    if sid:
-        hits = glob.glob(os.path.join(root, "*", sid + ".jsonl"))
-        if hits:
-            return hits[0]
-    files = glob.glob(os.path.join(root, "*", "*.jsonl"))
-    return max(files, key=os.path.getmtime) if files else None
+    if not sid:
+        return None
+    hits = glob.glob(os.path.join(os.path.expanduser("~/.claude/projects"), "*", sid + ".jsonl"))
+    return hits[0] if hits else None
 
 
 def price_for(model):
@@ -49,7 +45,8 @@ def main():
     a = ap.parse_args()
     path = find_transcript(a.session)
     if not path:
-        sys.exit("No Claude Code transcript found.")
+        sys.exit("Can't tell which Claude Code session this is: " + (f"no transcript for session {a.session}." if a.session
+                 else "CLAUDE_CODE_SESSION_ID isn't set.") + " Type /cost in the Claude Code terminal instead.")
     seen, first, last = set(), None, None
     per = {}  # model -> token totals
     for line in open(path, encoding="utf-8", errors="replace"):
