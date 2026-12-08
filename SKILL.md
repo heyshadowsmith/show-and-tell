@@ -167,6 +167,11 @@ session, e.g. `record.py -- --model small`.
    pixel positions on that screenshot. Use them to resolve "this".
    For more than about 40 screenshots, read the ones the speech refers to first,
    then skim the rest.
+   When the click or pointing was on the Canvas (a page you made, or the user's
+   app), a **↳ the element is …** line follows it: the element's selector, text,
+   size, font and padding, and for React, Vue or Svelte dev builds its **source
+   file and line**. Go straight there; grep for the selector or text when there's
+   no source.
 3. Treat the transcript as the user's request, in their own words. Whisper
    makes mistakes with names and code identifiers, so check unusual words
    against what's visible on screen.
