@@ -379,7 +379,7 @@ FOOTER = (b'<footer style="all:initial;display:block;clear:both;padding:28px 0 1
           b'font:12px/1.4 system-ui,sans-serif;color:#6b717c;letter-spacing:.01em">Made by '
           b'<a href="https://shadowsmith.com" target="_blank" rel="noopener" style="color:#9aa0aa;'
           b'text-decoration:none;font-weight:600" onmouseover="this.style.color=\'#c4f141\'" '
-          b'onmouseout="this.style.color=\'#9aa0aa\'">ShadowSmith</a></footer>')
+          b'onmouseout="this.style.color=\'#9aa0aa\'">Shadow Smith</a> with his voice and his spacebar.</footer>')
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
