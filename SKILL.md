@@ -91,6 +91,11 @@ What to put there (the user is a software engineer and asked for these):
 - **Diffs**, before committing or when asked "what did you change":
   `scripts/canvas_diff.py --repo DIR --title "…" [-- git diff args]` prints a page
   path. Each file is a numbered card with line numbers the user can point at.
+- **The code behind it.** When the user points at something and asks about it,
+  find its code and show it: `scripts/canvas_code.py FILE --mark 67-68:"The
+  buttons you clicked" --mark 178-182:"What a click does"` renders just those
+  lines, numbered and highlighted, one card per mark (`#m1`, `#m2`, …, which you
+  can ring with `--point`).
 - **Plans**, for any task with more than a couple of steps: write a Markdown
   checklist (`- [x]` done, `- [~]` in progress, `- [ ]` to do, `- [-]` dropped,
   `Step: detail`), render it with `scripts/canvas_plan.py PLAN.md`, and show it.
