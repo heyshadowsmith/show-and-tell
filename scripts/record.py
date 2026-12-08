@@ -397,6 +397,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["page_seen"] = time.time()
                 S["page_left"] = None
                 return self._send(200, public_state())
+        if path == "/kit.js":
+            with open(os.path.join(RECORDER_DIR, "canvas-kit.js"), "rb") as f:
+                return self._send(200, f.read(), "text/javascript; charset=utf-8")
         if path.startswith("/canvas/"):
             # Pages Claude made for the Canvas tab: files inside the folder it pointed at, nothing else.
             c = S["canvas"]

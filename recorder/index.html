@@ -694,7 +694,18 @@ function renderClaude(m) {
 }
 
 // ---------------------------------------------------------------- Screen | Canvas tabs
-let canvasVersion = 0, firstRender = true;
+let canvasVersion = 0, firstRender = true, canvasNow = null;
+// Clicks in a Canvas page (Pick buttons, feedback boxes; see canvas-kit.js) arrive here and go
+// to Claude as the user's message. Only from pages Claude wrote, never from a live URL like the
+// user's app, whose content Claude doesn't control.
+addEventListener('message', async (e) => {
+  if (e.source !== $('canvas').contentWindow || !canvasNow || canvasNow.url) return;
+  const text = e.data && e.data.showAndTell === 'send' && String(e.data.text || '').trim();
+  if (!text) return;
+  const where = canvasNow.title ? `From the Canvas (${canvasNow.title})` : 'From the Canvas';
+  await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: `${where}: ${text}` }) }).catch(() => {});
+  poll();
+});
 function showView(view) {
   $('stage').dataset.view = view;
   $('tabScreen').setAttribute('aria-selected', view === 'screen');
@@ -705,6 +716,7 @@ $('tabScreen').addEventListener('click', () => showView('screen'));
 $('tabCanvas').addEventListener('click', () => showView('canvas'));
 function renderCanvas(c) {
   if (!c || c.version === canvasVersion) return;
+  canvasNow = c;
   canvasVersion = c.version;
   // Pages Claude wrote run sandboxed with no access to this page's API. A URL (the user's own
   // app) is another origin anyway, so it keeps its own storage and cookies.

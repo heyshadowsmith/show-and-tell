@@ -49,6 +49,12 @@ li.doing { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 li.doing .n { border-color: var(--lime); color: var(--lime); }
 li.doing .st { color: var(--lime); }
 li.dropped { opacity: .5; } li.dropped .t { text-decoration: line-through; }
+.acts { display: flex; gap: 6px; margin-top: 4px; }
+.acts button { flex: 1; padding: 5px 0; border-radius: 8px; border: 1px solid var(--line); background: #181c24; color: #c8ccd3; font: 600 12.5px system-ui; cursor: pointer; }
+.acts button:hover { border-color: var(--lime); color: var(--lime); }
+form { margin-top: 16px; display: flex; gap: 8px; }
+textarea { flex: 1; min-height: 44px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: #e6e8ec; font: inherit; resize: vertical; }
+form button { padding: 0 18px; border: 0; border-radius: 10px; background: var(--lime); color: var(--bg); font: 600 14px system-ui; cursor: pointer; }
 """
 
 
@@ -70,16 +76,22 @@ def render(title, intro, steps):
     done = sum(1 for (k, _), *_ in steps if k == "done")
     live = sum(1 for (k, _), *_ in steps if k != "dropped")
     pct = round(100 * done / live) if live else 0
-    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}</style>",
+    out = [f"<!doctype html><meta charset='utf-8'><title>{html.escape(title)}</title><style>{CSS}</style>"
+           "<script src='/kit.js'></script>",
            f"<h1>{html.escape(title)}</h1>"]
     if intro:
         out.append(f"<p class='intro'>{html.escape(intro)}</p>")
     out.append(f"<div class='bar'><i style='width:{pct}%'></i></div><p class='prog'>{done} of {live} steps done</p><ol>")
     for i, ((kind, label), head, detail) in enumerate(steps, 1):
         d = f"<div class='d'>{html.escape(detail)}</div>" if detail else ""
+        step = html.escape(f"step {i} ({head})", quote=True)
+        acts = "" if kind in ("done", "dropped") else (
+            f"<div class='acts'><button data-pick='Start {step}'>Start</button>"
+            f"<button data-pick='Skip {step}'>Skip</button></div>")
         out.append(f"<li class='{kind}'><div class='top'><span class='n'>{i}</span><span class='st'>{label}</span></div>"
-                   f"<div class='t'>{html.escape(head)}</div>{d}</li>")
-    out.append("</ol>")
+                   f"<div class='t'>{html.escape(head)}</div>{d}{acts}</li>")
+    out.append("</ol><form data-send='Plan feedback'><textarea placeholder='Change the plan: reorder, add a step, cut one…  (⌘↵ to send)'></textarea>"
+               "<button>Send</button></form>")
     return "\n".join(out)
 
 

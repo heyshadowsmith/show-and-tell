@@ -101,6 +101,19 @@ What to put there (the user is a software engineer and asked for these):
   under discussion in lime. Several labelled options (A, B, C) side by side.
 - **Diagrams and flows**: inline SVG boxes and arrows, each box numbered or
   named so the user can say "box 3".
+
+**Make canvas pages clickable.** Add `<script src="/kit.js"></script>` and the
+user can answer without recording:
+
+- `<button data-pick="Option B: scribble">Pick this</button>`: one click sends
+  that text to you.
+- `<form data-send="Feedback"><textarea></textarea><button>Send</button></form>`:
+  sends what they type.
+
+It arrives as a typed message starting `From the Canvas (<title>): …`. Act on it
+and show the next version on the Canvas. Give every set of options Pick buttons
+and a feedback box. `canvas_plan.py` already adds Start/Skip buttons and a
+feedback box. This only works for pages you write, not for `--canvas URL`.
 Label options clearly (A, B, C…) so the user can refer to them in a clip. The
 canvas runs sandboxed, so it can't call the recorder's API. Keep the dark theme
 and give it a background, so it doesn't look like a blank page.
