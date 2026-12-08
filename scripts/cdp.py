@@ -171,10 +171,12 @@ def recorder_page(origin):
             targets = json.loads(r.read())
     except (OSError, ValueError):
         return None
-    for t in targets:
-        if t.get("type") == "page" and t.get("url", "").startswith(origin):
-            return t.get("webSocketDebuggerUrl")
-    return None
+    pages = [t for t in targets if t.get("type") == "page" and t.get("url", "").startswith(origin)]
+    # With a stale second recorder tab open, prefer the one whose Canvas is showing (an
+    # out-of-process Canvas shows up as an "iframe" target whose parent is that page).
+    with_canvas = {t.get("parentId") for t in targets if t.get("type") == "iframe" and "/canvas/" in t.get("url", "")}
+    pages.sort(key=lambda t: t.get("id") not in with_canvas)
+    return pages[0].get("webSocketDebuggerUrl") if pages else None
 
 
 def element_at(gx, gy, origin):

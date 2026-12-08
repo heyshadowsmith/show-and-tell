@@ -18,6 +18,7 @@ Used by `record.py --demo FILE.json`.
 """
 import base64
 import json
+import urllib.request
 import os
 import queue
 import shutil
@@ -153,6 +154,20 @@ class Session:
         self.ws.close()
 
 
+def cdp_canvas_target(page_ws):
+    """A Session on the out-of-process Canvas iframe of the page at page_ws, or None."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{cdp.PORT}/json", timeout=1) as r:
+            targets = json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+    page_id = page_ws.rstrip("/").rsplit("/", 1)[-1]
+    for t in targets:
+        if t.get("type") == "iframe" and t.get("parentId") == page_id and t.get("webSocketDebuggerUrl"):
+            return Session(t["webSocketDebuggerUrl"])
+    return None
+
+
 def run(origin, steps, out_mp4):
     """Play the steps in the Canvas and record it. Returns (ok, message)."""
     url = cdp.recorder_page(origin)
@@ -163,6 +178,7 @@ def run(origin, steps, out_mp4):
     s = Session(url)
     frames_dir = tempfile.mkdtemp(prefix="show-and-tell-demo-")
     frames, stop = [], threading.Event()
+    fs = None
     try:
         s.call("Page.enable")
         geo = json.loads(s.call("Runtime.evaluate", returnByValue=True, expression=
@@ -171,12 +187,18 @@ def run(origin, steps, out_mp4):
         fx, fy, fw, fh, vw, vh = geo
         tree = s.call("Page.getFrameTree")["frameTree"]
         child = (tree.get("childFrames") or [None])[0]
-        if not child:
-            return False, "Nothing is on the Canvas."
-        ctx = s.call("Page.createIsolatedWorld", frameId=child["frame"]["id"], worldName="show-and-tell-demo")["executionContextId"]
+        fs, ctx = s, None
+        if child:
+            ctx = s.call("Page.createIsolatedWorld", frameId=child["frame"]["id"], worldName="show-and-tell-demo")["executionContextId"]
+        else:
+            # The Canvas can run out of process (site isolation): talk to its own target instead.
+            fs = cdp_canvas_target(url)
+            if not fs:
+                return False, "Nothing is on the Canvas."
 
         def js(expr):
-            res = s.call("Runtime.evaluate", contextId=ctx, returnByValue=True, awaitPromise=True, expression=expr)
+            kw = {"contextId": ctx} if ctx else {}
+            res = fs.call("Runtime.evaluate", returnByValue=True, awaitPromise=True, expression=expr, **kw)
             return res.get("result", {}).get("value")
 
         js(PUPPET_JS)
@@ -289,6 +311,8 @@ def run(origin, steps, out_mp4):
         return False, f"The demo stopped: {e}"
     finally:
         s.close()
+        if fs is not None and fs is not s:
+            fs.close()
 
     if len(frames) < 2:
         return False, "Nothing was recorded."
