@@ -626,14 +626,14 @@ end tell
 
 def open_page(url):
     """Open the recorder ready to record: a Chrome app window with its own profile, launched
-    with flags that pick the entire screen and allow the mic without asking. Falls back to a
-    normal Chrome window, then to the default browser."""
+    with a flag that picks the entire screen without the picker. The mic is asked for once;
+    the profile and the fixed port keep that permission. Falls back to a normal Chrome
+    window, then to the default browser."""
     if sys.platform == "darwin" and os.path.isdir(CHROME):
         r = subprocess.run(["open", "-na", CHROME, "--args",
                             f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}",
                             f"--app={url}?auto=1",
                             "--auto-select-desktop-capture-source=Entire screen",
-                            "--use-fake-ui-for-media-stream",
                             "--no-first-run", "--no-default-browser-check", "--start-fullscreen"],
                            capture_output=True, text=True)
         if r.returncode == 0:
