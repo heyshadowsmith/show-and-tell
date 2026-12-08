@@ -424,23 +424,23 @@ final class StatusView: NSView {
         let st = StatusCtl.shared, t = Date().timeIntervalSince1970
 
         if st.busy {
-            // The whole edge glows faintly; a bright segment runs around it.
-            let edge = bounds.insetBy(dx: 3, dy: 3)
-            let path = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
-            path.lineWidth = 5
-            lime.withAlphaComponent(0.18).setStroke()
-            path.stroke()
-            let perimeter = 2 * (edge.width + edge.height)
-            // Four comets: lime lights a quarter lap apart, chasing each other round the edge.
-            let seg = perimeter * 0.07, gap = perimeter / 4 - seg
-            let phase = CGFloat((t * 1000).truncatingRemainder(dividingBy: Double(perimeter)))
-            for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
-                let p = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
-                p.lineWidth = w
-                p.lineCapStyle = .round
-                p.setLineDash([seg, gap, seg, gap, seg, gap, seg, gap], count: 8, phase: -phase)
-                lime.withAlphaComponent(a).setStroke()
-                p.stroke()
+            // An indeterminate loading bar across the very top edge: a faint lime track, and
+            // two lime bars sweeping left to right (a long one, then a quick short one).
+            let W = bounds.width, top = bounds.maxY
+            lime.withAlphaComponent(0.16).setFill()
+            NSRect(x: 0, y: top - 3, width: W, height: 3).fill()
+            func smooth(_ x: CGFloat) -> CGFloat { let c = min(max(x, 0), 1); return c * c * (3 - 2 * c) }
+            let p = CGFloat((t / 2.0).truncatingRemainder(dividingBy: 1))
+            var bars: [(CGFloat, CGFloat)] = []
+            if p < 0.62 { let q = p / 0.62; bars.append((1.3 * smooth((q - 0.28) / 0.72), 1.3 * smooth(q))) }
+            if p > 0.5 { let q = (p - 0.5) / 0.5; bars.append((1.2 * smooth((q - 0.15) / 0.85), 1.2 * smooth(q * 1.15))) }
+            for (a, b) in bars {
+                let x0 = max(0, a * W), x1 = min(W, b * W)
+                guard x1 > x0 else { continue }
+                lime.withAlphaComponent(0.22).setFill()
+                NSBezierPath(roundedRect: NSRect(x: x0 - 4, y: top - 10, width: x1 - x0 + 8, height: 10), xRadius: 5, yRadius: 5).fill()
+                lime.setFill()
+                NSRect(x: x0, y: top - 4, width: x1 - x0, height: 4).fill()
             }
             if !st.text.isEmpty {
                 let label = st.text as NSString
