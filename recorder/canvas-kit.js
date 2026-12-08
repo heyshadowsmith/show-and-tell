@@ -16,8 +16,44 @@
   style.textContent = `
     [data-pick] { cursor: pointer; }
     [data-pick][data-sent], form[data-send][data-sent] button { background: #c4f141 !important; color: #0b0d12 !important; border-color: #c4f141 !important; }
-    form[data-send][data-sent] textarea { opacity: .6; }`;
+    form[data-send][data-sent] textarea { opacity: .6; }
+    /* Feedback boxes look like the recorder's own chat composer. */
+    form.sat-composer { display: grid !important; gap: 8px; margin-top: 16px; font: 15px/1.45 system-ui, sans-serif; }
+    form.sat-composer .sat-row { display: flex; gap: 8px; align-items: flex-end; background: #000; border: 1px solid #2a2f3a;
+      border-radius: 12px; padding: 6px 6px 6px 12px; transition: border-color .15s; }
+    form.sat-composer .sat-row:focus-within { border-color: #c4f141; }
+    form.sat-composer textarea { flex: 1; resize: none; border: 0 !important; outline: 0; background: transparent !important; color: #e9ebef;
+      font: inherit; line-height: 1.45; padding: 6px 0 !important; margin: 0; max-height: 160px; min-height: 22px !important; box-shadow: none !important; }
+    form.sat-composer button.sat-send { flex: none; width: 34px; height: 34px; padding: 0 !important; border-radius: 9px; border: 0; display: grid;
+      place-items: center; cursor: pointer; background: #c4f141; color: #0b0d12; }
+    form.sat-composer button.sat-send:disabled { background: #1c2029; color: #4a505b; cursor: default; }
+    form.sat-composer button.sat-send svg { width: 16px; height: 16px; }
+    form.sat-composer .sat-hint { font-size: 12px; color: #94a3b8; }
+    form.sat-composer kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid #2a2f3a; border-radius: 4px; padding: 0 4px; }`;
   document.head.append(style);
+
+  const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+  const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+  function upgrade(form) {
+    const field = form.querySelector('textarea, input[type=text]');
+    if (!field || form.classList.contains('sat-composer')) return;
+    const ta = document.createElement('textarea');
+    ta.rows = 1;
+    ta.placeholder = (field.placeholder || 'Tell Claude anything…').replace(/\s*\(⌘↵ to send\)\s*/, '');
+    ta.setAttribute('aria-label', form.dataset.send || 'Message to Claude');
+    const btn = document.createElement('button');
+    btn.className = 'sat-send'; btn.type = 'submit'; btn.disabled = true; btn.innerHTML = ARROW;
+    btn.setAttribute('aria-label', 'Send');
+    const row = document.createElement('div'); row.className = 'sat-row'; row.append(ta, btn);
+    const hint = document.createElement('div'); hint.className = 'sat-hint';
+    hint.innerHTML = '<kbd>Enter</kbd> to send, <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line';
+    form.replaceChildren(row, hint);
+    form.classList.add('sat-composer');
+    const size = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; btn.disabled = !ta.value.trim() || form.hasAttribute('data-sent'); };
+    ta.addEventListener('input', size);
+  }
+  const upgradeAll = () => document.querySelectorAll('form[data-send]').forEach(upgrade);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', upgradeAll); else upgradeAll();
 
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-pick]');
@@ -40,14 +76,13 @@
     send((form.dataset.send ? form.dataset.send + ': ' : '') + text);
     form.setAttribute('data-sent', '');
     const btn = form.querySelector('button');
-    if (btn) btn.textContent = 'Sent ✓';
+    if (btn) { btn.innerHTML = CHECK; btn.disabled = true; }
     if (field) field.readOnly = true;
   });
 
-  // Enter sends from a single-line field; Cmd/Ctrl+Enter from a textarea.
+  // Enter sends, Shift+Enter adds a line, as in the recorder's chat.
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || !e.target.closest('form[data-send]')) return;
-    if (e.target.tagName === 'TEXTAREA' && !(e.metaKey || e.ctrlKey)) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('form[data-send]')) return;
     e.preventDefault();
     e.target.closest('form').requestSubmit();
   });

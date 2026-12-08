@@ -90,7 +90,7 @@ def render(title, intro, steps):
             f"<button data-pick='Skip {step}'>Skip</button></div>")
         out.append(f"<li class='{kind}'><div class='top'><span class='n'>{i}</span><span class='st'>{label}</span></div>"
                    f"<div class='t'>{html.escape(head)}</div>{d}{acts}</li>")
-    out.append("</ol><form data-send='Plan feedback'><textarea placeholder='Change the plan: reorder, add a step, cut one…  (⌘↵ to send)'></textarea>"
+    out.append("</ol><form data-send='Plan feedback'><textarea placeholder='Change the plan: reorder, add a step, cut one…'></textarea>"
                "<button>Send</button></form>")
     return "\n".join(out)
 
