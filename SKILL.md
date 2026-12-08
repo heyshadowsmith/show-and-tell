@@ -47,6 +47,9 @@ also type in the chat. Then wait for the background command to finish.
 Don't poll it.
 
 - It prints one `prompt.md` path per line, oldest first (usually just one).
+- A message can also be a command the user ran by typing `!command` in the chat.
+  Its `prompt.md` has the command, exit code and output. It has already run, so
+  don't run it again. Just reply briefly (for example, what the output means).
 - Exit code 2 means the conversation ended (the user closed the tab, or
   `--end` was run). The session's recordings are already deleted.
   Stop listening.

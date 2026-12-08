@@ -250,7 +250,33 @@ def new_message(**fields):
     return m
 
 
-PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop")
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop",
+          "output", "code")
+RUN_TIMEOUT = 10 * 60
+RUN_OUTPUT_MAX = 20000
+
+
+def run_command(m):
+    """Run a command typed as `!cmd` in the chat, then hand the result to Claude like any other message."""
+    try:
+        p = subprocess.run([os.environ.get("SHELL", "/bin/zsh"), "-lc", m["text"]], cwd=os.path.expanduser("~"),
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=RUN_TIMEOUT)
+        out, code = p.stdout.decode("utf-8", "replace"), p.returncode
+    except subprocess.TimeoutExpired as e:
+        out, code = (e.stdout or b"").decode("utf-8", "replace") + f"\n[stopped after {RUN_TIMEOUT // 60} minutes]", -1
+    except OSError as e:
+        out, code = str(e), -1
+    if len(out) > RUN_OUTPUT_MAX:
+        out = "[...earlier output cut]\n" + out[-RUN_OUTPUT_MAX:]
+    prompt = os.path.join(m["dir"], "prompt.md")
+    with open(prompt, "w") as f:
+        f.write("# Command run from the chat\n\nThe user ran this shell command themselves from the video conversation page "
+                f"(in their home folder). It has already run; you don't need to run it again.\n\n```\n$ {m['text']}\n```\n\n"
+                f"Exit code: {code}\n\nOutput:\n\n```\n{out.rstrip()}\n```\n")
+    with LOCK:
+        m.update(output=out, code=code, prompt=prompt, state="ready")
+
 
 
 def public_state():
@@ -438,6 +464,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f.write("# Typed message\n\nThe user typed this in the video conversation page:\n\n"
                             + "\n".join("> " + line for line in text.splitlines()) + "\n")
                 m["prompt"] = prompt
+            return self._send(200, {"id": m["id"]})
+        if path == "/api/run":
+            # Runs a shell command, so only for this page: a custom header makes other
+            # sites' requests fail the CORS preflight, and the Host check stops DNS rebinding.
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
+            cmd = (json.loads(body or b"{}").get("command") or "").strip()
+            if not cmd:
+                return self._send(400, {"error": "empty"})
+            with LOCK:
+                m = new_message(kind="command", state="running", text=cmd)
+            threading.Thread(target=run_command, args=(m,), daemon=True).start()
             return self._send(200, {"id": m["id"]})
         if path == "/api/end":
             end_session()
