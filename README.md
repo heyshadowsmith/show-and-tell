@@ -1,35 +1,68 @@
 # <img src="logo.svg" width="32" height="32" alt="" align="top"> show-and-tell
 
-A Claude Code skill that turns a screen recording into a prompt.
+Talk to Claude Code by showing it your screen.
 
-Record your screen and voice in the browser (or use any existing `.mp4`), and the
-skill gives Claude Code:
+A Claude Code skill that turns the conversation into a screen recording. You point,
+click, draw and talk; Claude sees screenshots of every change and a transcript of
+what you said, then replies in the same window. It can also show you things back:
+options to pick from, a plan, a diff, or your running app.
 
-- a screenshot each time the screen changes and settles
-- a timestamped transcript of what you said, made locally with Whisper
-- `prompt.md`, which interleaves the two by time
+It's good for showing Claude a bug, walking through a design, or explaining a task
+out loud, without typing a prompt.
 
-It's good for showing Claude a bug, walking through a design, or explaining a task out loud.
+## What it does
+
+**You show**
+
+- **Record a clip.** One click (or <kbd>⌥</kbd><kbd>R</kbd> from any app) gives a
+  screen-wide 3-2-1, then records your whole screen and your voice. A red frame
+  goes around the screen while it records.
+- **Point and ask.** Click, or hold the pointer still, and say "this". Claude gets
+  a screenshot with the spot marked.
+- **Draw on screen.** <kbd>⌥</kbd><kbd>D</kbd> in any app, circle or underline,
+  <kbd>⌥</kbd><kbd>D</kbd> again.
+- **Send from anywhere.** While recording, **Discard** and **Send to Claude**
+  (with the timer) float above every app, right where the page's own buttons are.
+
+**Claude tells, and shows back**
+
+- **Replies in the same window**, with a notice in the screen's bottom-left corner
+  and a lime light around the screen edge while it works.
+- **The Canvas.** The main area of the page is Claude's: design options with
+  **Pick** buttons, a plan with **Start** / **Skip**, a readable diff of what it
+  changed, wireframes, diagrams, or your app's dev server, live.
+- **Points back.** Claude can ring the thing it means, on the Canvas or anywhere
+  on the preview.
+- **Runs commands for you.** A reply's command block that starts with `!` gets a
+  play button: click it and the output comes back into the conversation.
+
+Everything stays on your Mac: transcripts are made locally with Whisper, and a
+conversation's recordings are deleted when it ends.
 
 ## Install
 
 ```bash
 git clone https://github.com/heyshadowsmith/show-and-tell ~/.claude/skills/show-and-tell
-bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg + faster-whisper
+bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg, faster-whisper, the overlay
 ```
+
+macOS and Google Chrome. The first recording asks for Screen Recording and
+microphone access.
 
 ## Use
 
-In Claude Code:
+In Claude Code, say **"show and tell"**. The recorder opens in its own Chrome
+window, already sharing your screen. Record a clip, click **Send to Claude**, and
+keep the conversation going from there. Close the window to end it.
 
-- "show and tell" (or "record a video prompt") opens the recorder. Record a clip, click **Send to Claude**, and Claude replies in the same page. When a reply has a command block starting with `!`, click its play button to run it.
-- "use this video as a prompt: ~/Desktop/bug.mp4" processes an existing file.
+Already have a video? "Use this video as a prompt: ~/Desktop/bug.mp4" turns an
+existing `.mp4`, `.mov` or `.webm` into a prompt.
 
 Or run the scripts directly:
 
 ```bash
-python3 scripts/record.py                                   # record, then process
-~/.show-and-tell/venv/bin/python scripts/process_video.py video.mp4   # existing video
+python3 scripts/record.py                                             # the conversation
+~/.show-and-tell/venv/bin/python scripts/process_video.py video.mp4   # an existing video
 ```
 
 See [SKILL.md](SKILL.md) for how Claude uses it, and [references/](references/) for
