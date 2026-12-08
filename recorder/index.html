@@ -53,15 +53,11 @@
   .maker a { color: var(--ui-foreground, #e9ebef); font-weight: 600; text-decoration: none; transition: color .15s; }
   .maker a:hover, .maker a:focus-visible { color: var(--lime, #c4f141); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
-  .head-btns { display: flex; gap: 6px; }
-  .voice-btn[aria-pressed="true"] { color: var(--ui-primary); border-color: var(--ui-primary); }
-  .voice-btn[data-speaking] svg { animation: voice-bob .5s ease-in-out infinite alternate; }
-  @keyframes voice-bob { to { transform: scale(1.18); } }
   .clear-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
                background: transparent; border: 1px solid var(--ui-border); color: var(--ui-muted-foreground); font: 500 13.5px var(--ui-font-sans); }
   .clear-btn:hover { color: var(--ui-foreground); background: var(--ui-muted); }
   .clear-btn svg { width: 15px; height: 15px; }
-  .clear-btn[data-confirm] { color: #fff; background: var(--rec); border-color: transparent; }
+  .clear-btn[data-confirm] { justify-content: center; color: #fff; background: var(--rec); border-color: transparent; }
   .shortcuts { list-style: none; margin: 12px 0 0; padding: 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 26px;
                color: var(--ui-muted-foreground); font-size: 13.5px; flex: none; }
   .shortcuts li { display: flex; align-items: center; gap: 7px; cursor: help; }
@@ -491,8 +487,7 @@
       <h2>Conversation</h2>
       <div class="presence" id="presence"><i></i><span id="presenceText">Connecting…</span></div>
     </div>
-    <div class="head-btns"><button type="button" class="clear-btn voice-btn" id="btnVoice" aria-pressed="true" title="Claude reads its replies out loud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span>Voice</span></button>
-    <button type="button" class="clear-btn" id="btnClear" title="Empty the conversation and the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="clearLabel">Clear</span></button></div>
+    <button type="button" class="clear-btn" id="btnClear" title="Empty the conversation and the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="clearLabel">Clear</span></button>
   </div>
   <div class="cam-tile" id="camTile"><div class="cam-frame"><video id="camPreview" muted playsinline autoplay aria-label="Your camera"></video><i class="k tl"></i><i class="k tr"></i><i class="k br"></i><i class="k bl"></i></div></div>
   <div class="thread" id="thread" aria-live="polite">
@@ -1011,7 +1006,6 @@ function renderClaude(m) {
     v.innerHTML = `<video controls preload="metadata" playsinline src="/media/video?id=${m.id}"></video>`;
     el.querySelector('.bubble').before(v);
   }
-  if (!firstRender) speak(m.text);
   if (!firstRender) { el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1200); }
   $('thread').insertBefore(el, $('working'));
   rendered.set(m.id, el);
@@ -1055,32 +1049,6 @@ function renderCanvas(c) {
   if (firstRender) return;  // already there when the page loaded
 }
 
-// Claude talks back: replies (and the labels of rings Claude draws) are read out loud,
-// in a voice the browser has. Never while a clip records, so the mic doesn't hear Claude.
-let voiceOn = localStorage.getItem('voice') !== 'off';
-const voiceBtn = $('btnVoice');
-voiceBtn.setAttribute('aria-pressed', String(voiceOn));
-voiceBtn.addEventListener('click', () => {
-  voiceOn = !voiceOn; localStorage.setItem('voice', voiceOn ? 'on' : 'off');
-  voiceBtn.setAttribute('aria-pressed', String(voiceOn));
-  if (!voiceOn) speechSynthesis.cancel(); else speak('Voice on.');
-});
-function plain(md) {
-  return String(md).replace(/```[\s\S]*?```/g, ' ').replace(/`([^`]*)`/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[*_#>]/g, '').replace(/^\s*[-•]\s*/gm, '').replace(/\s·\s/g, ', ').replace(/⌥/g, 'Option ').replace(/\s+/g, ' ').trim();
-}
-function speak(md, interrupt) {
-  if (!voiceOn || clip || !('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(plain(md));
-  const v = speechSynthesis.getVoices();
-  u.voice = v.find((x) => /Samantha|Daniel|Google US English/.test(x.name)) || v.find((x) => x.lang.startsWith('en')) || null;
-  u.rate = 1.08;
-  u.onstart = () => voiceBtn.setAttribute('data-speaking', '');
-  u.onend = u.onerror = () => { if (!speechSynthesis.speaking) voiceBtn.removeAttribute('data-speaking'); };
-  if (interrupt) speechSynthesis.cancel();
-  speechSynthesis.speak(u);
-}
-
 // Claude pointing back. Selector marks go to the Canvas page (kit.js draws them there);
 // x/y marks are drawn over the stage itself, on either tab.
 let pointsVersion = 0, canvasMarks = [];
@@ -1090,7 +1058,6 @@ function sendCanvasMarks() {
 $('canvas').addEventListener('load', sendCanvasMarks);
 function renderPoints(p) {
   if (!p || p.version === pointsVersion) return;
-  if (pointsVersion) { const said = p.marks.map((m) => m.label).filter(Boolean); if (said.length) speak(said.join('. ') + '.', true); }
   pointsVersion = p.version;
   canvasMarks = p.marks.filter((m) => m.selector);
   sendCanvasMarks();
@@ -1131,13 +1098,15 @@ $('btnClear').addEventListener('click', async () => {
   const b = $('btnClear');
   if (clip) return toast('Send or discard the clip first');
   if (!b.hasAttribute('data-confirm')) {
-    b.setAttribute('data-confirm', ''); $('clearLabel').textContent = 'Clear everything?';
+    // Same size in both states: hold the width and use a label as short as "Clear".
+    b.style.width = b.offsetWidth + 'px';
+    b.setAttribute('data-confirm', ''); $('clearLabel').textContent = 'Sure?';
     clearTimeout(clearTimer);
-    clearTimer = setTimeout(() => { b.removeAttribute('data-confirm'); $('clearLabel').textContent = 'Clear'; }, 3000);
+    clearTimer = setTimeout(() => { b.removeAttribute('data-confirm'); b.style.width = ''; $('clearLabel').textContent = 'Clear'; }, 3000);
     return;
   }
   clearTimeout(clearTimer);
-  b.removeAttribute('data-confirm'); $('clearLabel').textContent = 'Clear';
+  b.removeAttribute('data-confirm'); b.style.width = ''; $('clearLabel').textContent = 'Clear';
   $('thread').setAttribute('data-clearing', '');
   await new Promise((res) => setTimeout(res, 230));
   const r = await fetch('/api/clear', { method: 'POST' }).catch(() => null);
