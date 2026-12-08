@@ -215,6 +215,7 @@ def start_overlay(m):
 # The status overlay runs for the whole conversation: a screen-wide 3-2-1 before
 # each clip, and a lime light around the screen edge with what Claude is doing.
 STATUS = {"proc": None, "shown": None}
+TAKES = {}  # demo takes: id -> {"dir", "created", "ready"}
 
 
 def status_overlay(line):
@@ -502,6 +503,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if ctype.startswith("text/") or ctype.endswith(("+xml", "javascript", "json")):
                 ctype += "; charset=utf-8"
             return self._file(full, ctype)
+        if path == "/media/take":
+            # A long demo recorded alongside the clips; download= saves it with a dated name.
+            t = TAKES.get(parse_qs(url.query).get("id", [""])[0])
+            if not t or not t.get("ready"):
+                return self._send(404, {"error": "not ready"})
+            name = "show-and-tell-demo-" + time.strftime("%Y-%m-%d-%H%M", time.localtime(t["created"])) + ".mp4"
+            return self._file(os.path.join(t["dir"], "recording.mp4"), "video/mp4",
+                              name if parse_qs(url.query).get("download") else None)
         if path in ("/media/thumb", "/media/video"):
             m = self._msg(url.query)
             if not m:
@@ -540,6 +549,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 m = new_message(kind="video", state="recording")
             start_overlay(m)
             return self._send(200, {"id": m["id"], "overlay": "_overlay" in m})
+        if path == "/api/take/start":
+            # A demo take: one long recording of the screen and your voice that keeps going while
+            # you record and send clips. It never goes to Claude; it's yours to download.
+            with LOCK:
+                tid = f"take-{len(TAKES) + 1:02d}"
+                d = os.path.join(CTX["dir"], tid)
+                os.makedirs(d, exist_ok=True)
+                TAKES[tid] = {"dir": d, "created": time.time(), "ready": False}
+            return self._send(200, {"id": tid})
+        if path == "/api/take/chunk":
+            q = parse_qs(url.query)
+            t, kind = TAKES.get(q.get("id", [""])[0]), q.get("kind", [""])[0]
+            if not t or t["ready"] or kind not in ("screen", "mic"):
+                return self._send(400, {"error": "bad chunk"})
+            with open(os.path.join(t["dir"], f"{kind}.webm"), "ab") as f:
+                f.write(body)
+            return self._send(200, {"ok": True})
+        if path == "/api/take/stop":
+            tid = parse_qs(url.query).get("id", [""])[0]
+            t = TAKES.get(tid)
+            if not t:
+                return self._send(404, {"error": "no take"})
+            try:
+                compose(t["dir"])
+            except Exception as e:
+                return self._send(500, {"error": str(e)})
+            t["ready"] = True
+            log(f"Demo take {tid} ready")
+            return self._send(200, {"url": f"/media/take?id={tid}&download=1"})
         if path == "/api/chunk":
             kind = parse_qs(url.query).get("kind", [""])[0]
             m = self._msg(url.query)
