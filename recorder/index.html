@@ -718,7 +718,10 @@ $('tabCanvas').addEventListener('click', () => showView('canvas'));
 function renderCanvas(c) {
   if (!c || c.version === canvasVersion) return;
   canvasVersion = c.version;
-  $('canvas').src = '/canvas/?v=' + c.version;
+  // Pages Claude wrote run sandboxed with no access to this page's API. A URL (the user's own
+  // app) is another origin anyway, so it keeps its own storage and cookies.
+  $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups');
+  $('canvas').src = c.url || '/canvas/?v=' + c.version;
   $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
   if (firstRender) { $('canvasNew').setAttribute('data-show', ''); return; }  // already there when the page loaded
   showView('canvas');

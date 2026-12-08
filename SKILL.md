@@ -84,6 +84,23 @@ python3 ~/.claude/skills/show-and-tell/scripts/record.py --canvas /path/to/optio
 
 The page switches to the Canvas tab. Files next to the HTML (images, SVGs, CSS)
 load with relative paths. Show again with the same or a new file to update it.
+
+What to put there (the user is a software engineer and asked for these):
+
+- **Diffs**, before committing or when asked "what did you change":
+  `scripts/canvas_diff.py --repo DIR --title "…" [-- git diff args]` prints a page
+  path. Each file is a numbered card with line numbers the user can point at.
+- **Plans**, for any task with more than a couple of steps: write a Markdown
+  checklist (`- [x]` done, `- [~]` in progress, `- [ ]` to do, `- [-]` dropped,
+  `Step: detail`), render it with `scripts/canvas_plan.py PLAN.md`, and show it.
+  Re-render and show it again as steps change, so it doubles as live progress.
+- **The running app**: `record.py --canvas http://localhost:3000 --title "App"`
+  shows a dev server live, so the user can point at the real UI. Some servers
+  refuse to be framed (X-Frame-Options or CSP); if the canvas stays blank, say so.
+- **Wireframes and screens**: plain HTML/CSS boxes in grey, with only the part
+  under discussion in lime. Several labelled options (A, B, C) side by side.
+- **Diagrams and flows**: inline SVG boxes and arrows, each box numbered or
+  named so the user can say "box 3".
 Label options clearly (A, B, C…) so the user can refer to them in a clip. The
 canvas runs sandboxed, so it can't call the recorder's API. Keep the dark theme
 and give it a background, so it doesn't look like a blank page.

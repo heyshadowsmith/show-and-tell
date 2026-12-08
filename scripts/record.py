@@ -296,7 +296,7 @@ def public_state():
         msgs.append(p)
     c = S["canvas"]
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
-            "canvas": {"version": c["version"], "title": c["title"]} if c else None,
+            "canvas": {"version": c["version"], "title": c["title"], "url": c.get("url")} if c else None,
             "claudeListening": time.time() - S["claude_seen"] < 4}
 
 
@@ -400,7 +400,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/canvas/"):
             # Pages Claude made for the Canvas tab: files inside the folder it pointed at, nothing else.
             c = S["canvas"]
-            if not c:
+            if not c or "dir" not in c:
                 return self._send(404, {"error": "no canvas"})
             rel = urllib.parse.unquote(path[len("/canvas/"):]) or c["file"]
             full = os.path.realpath(os.path.join(c["dir"], rel))
@@ -532,13 +532,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["status"] = ""
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
         if path == "/api/canvas":
-            f = os.path.realpath(json.loads(body or b"{}").get("path") or "")
-            if not os.path.isfile(f):
-                return self._send(400, {"error": f"no such file: {f}"})
-            title = (json.loads(body or b"{}").get("title") or "").strip()[:80]
+            req = json.loads(body or b"{}")
+            title = (req.get("title") or "").strip()[:80]
+            target = (req.get("path") or "").strip()
+            if target.startswith(("http://", "https://")):
+                # A live page, such as the user's dev server. Never this server itself: the canvas
+                # gets same-origin rights for URLs, which would let it call this API.
+                u = urlparse(target)
+                if u.hostname in ("localhost", "127.0.0.1") and (u.port or 80) == self.server.server_address[1]:
+                    return self._send(400, {"error": "that's the recorder itself"})
+                canvas = {"url": target}
+            else:
+                f = os.path.realpath(target)
+                if not os.path.isfile(f):
+                    return self._send(400, {"error": f"no such file: {f}"})
+                canvas = {"dir": os.path.dirname(f), "file": os.path.basename(f)}
             with LOCK:
                 v = (S["canvas"] or {}).get("version", 0) + 1
-                S["canvas"] = {"dir": os.path.dirname(f), "file": os.path.basename(f), "title": title, "version": v}
+                S["canvas"] = canvas | {"title": title, "version": v}
             return self._send(200, {"ok": True, "version": v})
         if path == "/api/status":
             with LOCK:
@@ -725,7 +736,7 @@ def main():
     ap.add_argument("--keep", action="store_true", help="keep the recordings when the conversation ends")
     ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
-    ap.add_argument("--canvas", metavar="FILE", help="show an HTML page (or image) in the page's Canvas tab")
+    ap.add_argument("--canvas", metavar="FILE|URL", help="show an HTML page, an image, or a URL (like a dev server) in the Canvas tab")
     ap.add_argument("--title", default="", help="with --canvas: a short title for it")
     ap.add_argument("--end", action="store_true", help="end the conversation")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
@@ -744,7 +755,8 @@ def main():
         if not session:
             sys.exit("No conversation is open.")
         try:
-            api(session, "/api/canvas", {"path": os.path.abspath(args.canvas), "title": args.title})
+            target = args.canvas if args.canvas.startswith(("http://", "https://")) else os.path.abspath(args.canvas)
+            api(session, "/api/canvas", {"path": target, "title": args.title})
         except urllib.error.HTTPError as e:
             sys.exit(f"Not shown: {e.code} {e.read().decode(errors='replace')}")
         return
