@@ -673,6 +673,11 @@ function render(s) {
   const ids = new Set(s.messages.map((m) => m.id));
   for (const [id, el] of rendered) if (!ids.has(id)) { el.remove(); rendered.delete(id); }
   for (const m of s.messages) (m.role === 'claude' ? renderClaude(m) : renderUser(m, s));
+  // Keep the thread in the server's order (a clip moves to the bottom when it's sent).
+  // Only move nodes when the order is actually wrong, since moving a <video> resets it.
+  const want = s.messages.map((m) => rendered.get(m.id));
+  const have = [...thread.children].filter((el) => want.includes(el));
+  if (want.some((el, i) => el !== have[i])) for (const el of want) thread.insertBefore(el, $('working'));
   // Option-R in another app asks the overlay to send the clip.
   if (clip && s.messages.some((m) => m.id === clip.id && m.stop)) stop();
 

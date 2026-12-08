@@ -281,7 +281,11 @@ def run_command(m):
 
 def public_state():
     msgs = []
-    for m in S["messages"]:
+    # A clip that is still recording belongs at the bottom: it takes its place in
+    # the thread when it is sent, not when it was started.
+    order = [m for m in S["messages"] if m.get("state") != "recording"] + \
+            [m for m in S["messages"] if m.get("state") == "recording"]
+    for m in order:
         p = {k: m[k] for k in PUBLIC if k in m}
         p["thumb"] = bool(m.get("thumb"))
         p["video"] = m.get("kind") == "video" and m.get("state") in ("ready", "claimed", "answered")
@@ -443,6 +447,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (ValueError, AttributeError, TypeError):
                 duration, t0, surface = 0, 0, ""
             update(m["id"], state="queued", step="Waiting to process", duration=duration, t0=t0, surface=surface, stop=False)
+            with LOCK:  # it was sent now, so it goes after anything that happened while it recorded
+                S["messages"].remove(m)
+                S["messages"].append(m)
             WORK.put(m)
             return self._send(200, {"ok": True})
         if path == "/api/discard":
