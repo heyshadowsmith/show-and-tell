@@ -30,6 +30,8 @@ in the chat or a new tab: `record.py --canvas FILE|URL --title "…"`.
 | The user wants… | Show |
 | --- | --- |
 | to choose (logos, layouts, copy, approaches) | 3–4 labelled options (A–D) as cards, each with a **Pick this** button (`data-pick`, `/kit.js`) |
+| to choose a motion or effect | the options **running live** in small mocks (e.g. six edge lights around mini screens), the current one tagged |
+| ideas for what to build | a 3x2 **idea board**: an illustrated mock per idea, a title, a vivid line, **Build this**; push for ideas only this setup makes possible |
 | something built in steps | a plan: `canvas_plan.py` (Start / Skip on open steps), re-shown as steps finish |
 | to review a change | `canvas_diff.py`, before committing |
 | to understand the code behind what they pointed at | `canvas_code.py FILE --mark A-B:"label"` |
@@ -72,5 +74,14 @@ installs), and give the exact command.
   Discard and the edge light. Recording starts at once (the countdown was dropped).
 - Small, precise polish requests ("16px on every side", "more lime in the CSS"),
   done exactly and shown straight away.
+- Live, animated option boards (the edge light was picked from six running
+  previews: twin comets won). Bold ideas over safe ones: a first board of
+  sensible features fell flat; "way out there" ideas landed.
+- Titles live inside the Canvas page itself; the app adds no title of its own.
+- Removed because they felt like clutter: button lift, countdown, text boxes,
+  tilt in demos, rings on code, Canvas/screen tabs, subtitle, shortcuts row.
+- Ideas the user wants next: a **perf walkthrough** (record using a slow app,
+  say "this is slow", Claude traces each moment through CDP, fixes, proves it
+  with timed Playwright runs, re-record until fast) and the **usability coach**.
 - Being asked before anything heavy (a native app) and told plainly when
   something can't or shouldn't be done (recolouring a trademark).
