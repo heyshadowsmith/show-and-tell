@@ -153,11 +153,7 @@ class Session:
         self.ws.close()
 
 
-# The "marketing" angle: the app seen in perspective, like a product shot.
-TILT = "perspective(1800px) rotateX(16deg) rotateY(-18deg) rotateZ(3deg) scale(.8)"
-
-
-def run(origin, steps, out_mp4, style=None):
+def run(origin, steps, out_mp4):
     """Play the steps in the Canvas and record it. Returns (ok, message)."""
     url = cdp.recorder_page(origin)
     if not url:
@@ -208,32 +204,19 @@ def run(origin, steps, out_mp4, style=None):
         s.call("Page.startScreencast", format="jpeg", quality=82, everyNthFrame=1)
         time.sleep(0.6)
 
-        tilt = style == "tilt"
-
         def view(transform, x=None, y=None, secs=0.8):
             # Set the Canvas iframe's transform, easing in. The origin is set first and not animated,
             # so a zoom grows straight out of the pointer instead of sliding across the page.
             origin = f"{x}px {y}px" if x is not None else "50% 50%"
-            expr = ("(() => { const f = document.getElementById('canvas'); const st = document.getElementById('stage');"
+            expr = ("(() => { const f = document.getElementById('canvas'); "
                     f" f.style.transition = 'none'; f.style.transformOrigin = '{origin}'; void f.offsetWidth;"
-                    f" f.style.transition = 'transform {secs}s cubic-bezier(.45,0,.2,1), box-shadow {secs}s, border-radius {secs}s';"
-                    f" f.style.transform = '{transform}';"
-                    f" f.style.borderRadius = '{'14px' if transform != 'none' and 'perspective' in transform else '0'}';"
-                    f" f.style.boxShadow = '{'0 40px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(196,241,65,.25)' if 'perspective' in transform else 'none'}';"
-                    f" st.style.perspective = 'none'; }})()")
+                    f" f.style.transition = 'transform {secs}s cubic-bezier(.45,0,.2,1)';"
+                    f" f.style.transform = '{transform}'; }})()")
             s.call("Runtime.evaluate", expression=expr)
 
         def zoom(on, x=0, y=0):
-            # Zoom in on the pointer (the point stays where it is, so input coordinates still hold),
-            # then back out: to flat, or to the angled view in "tilt" style.
-            if on:
-                view("scale(1.5)", x, y, 0.8)
-            else:
-                view(TILT if tilt else "none", None if tilt else x, None if tilt else y, 0.9)
-
-        if tilt:  # open on the angled product shot
-            view(TILT, secs=1.4)
-            time.sleep(1.6)
+            # Zoom in on the pointer (the point stays where it is, so input coordinates still hold), then back out.
+            view("scale(1.5)" if on else "none", x, y, 0.8 if on else 0.9)
 
         cx, cy = fw / 2, fh / 2
         for step in steps:
@@ -296,9 +279,6 @@ def run(origin, steps, out_mp4, style=None):
             time.sleep(step.get("wait", 0) / 1000 + (1.4 if step.get("say") and not target else 0.6))
         js("__satPuppet.say('')")
         time.sleep(0.8)
-        if tilt:  # settle back to the flat app
-            view("none", secs=1.2)
-            time.sleep(1.4)
         js("__satPuppet.done()")
         time.sleep(0.4)
         s.call("Page.stopScreencast")

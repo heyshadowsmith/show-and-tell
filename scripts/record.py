@@ -930,7 +930,7 @@ def main():
         with open(args.demo) as f:
             spec = json.load(f)
         out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-demo-"), "demo.mp4")
-        ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out, spec.get("style"))
+        ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out)
         if not ok:
             sys.exit(f"Demo failed: {info}")
         api(session, "/api/reply", {"text": spec.get("reply") or "Here's how it goes:", "video": out})
