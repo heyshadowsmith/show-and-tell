@@ -160,6 +160,8 @@
   .welcome p { margin: 0; font-size: 14px; max-width: 30ch; }
 
   .msg.claude { max-width: 100%; }
+  .demo-clip { border-radius: 14px; overflow: hidden; border: 1.5px solid var(--ui-primary); background: #000; }
+  .demo-clip video { display: block; width: 100%; }
   .msg { max-width: 92%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; animation: rise .28s ease-out; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   .msg.user { align-self: flex-end; justify-items: end; }
@@ -737,6 +739,12 @@ function renderClaude(m) {
   el.innerHTML = '<div class="who"><span class="spark-official" aria-hidden="true"></span><svg class="spark-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.00 9.80L12.00 1.80M13.10 10.09L15.80 5.42M13.91 10.90L20.83 6.90M14.20 12.00L19.60 12.00M13.91 13.10L20.83 17.10M13.10 13.91L15.80 18.58M12.00 14.20L12.00 22.20M10.90 13.91L8.20 18.58M10.09 13.10L3.17 17.10M9.80 12.00L4.40 12.00M10.09 10.90L3.17 6.90M10.90 10.09L8.20 5.42"/></svg><span>Claude · <span class="time"></span></span></div><div class="bubble"></div>';
   el.querySelector('.time').textContent = clock(m.created);
   el.querySelector('.bubble').innerHTML = markdown(m.text);
+  if (m.video) {  // Claude shows you back: a clip Claude recorded of the Canvas
+    const v = document.createElement('div');
+    v.className = 'demo-clip';
+    v.innerHTML = `<video controls preload="metadata" playsinline src="/media/video?id=${m.id}"></video>`;
+    el.querySelector('.bubble').before(v);
+  }
   if (!firstRender) { el.classList.add('fresh'); setTimeout(() => el.classList.remove('fresh'), 1200); }
   $('thread').insertBefore(el, $('working'));
   rendered.set(m.id, el);

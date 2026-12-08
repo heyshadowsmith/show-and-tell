@@ -34,6 +34,7 @@ import queue
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -350,7 +351,7 @@ def public_state():
             continue
         p = {k: m[k] for k in PUBLIC if k in m}
         p["thumb"] = bool(m.get("thumb"))
-        p["video"] = m.get("kind") == "video" and m.get("state") in ("ready", "claimed", "answered")
+        p["video"] = m.get("kind") == "video" and (m.get("demo") or m.get("state") in ("ready", "claimed", "answered"))
         msgs.append(p)
     c = S["canvas"]
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
@@ -635,7 +636,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     S["status"] = ""
                 return self._send(200, {"prompts": [m["prompt"] for m in ready]})
         if path == "/api/reply":
-            text = (json.loads(body or b"{}").get("text") or "").strip()
+            req = json.loads(body or b"{}")
+            text = (req.get("text") or "").strip()
+            video = req.get("video")  # a clip Claude recorded (Claude shows you back)
             if not text:
                 return self._send(400, {"error": "empty"})
             with LOCK:
@@ -644,7 +647,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         m["state"] = "answered"
                 mid = S["next_id"]
                 S["next_id"] += 1
-                S["messages"].append({"id": mid, "role": "claude", "text": text, "created": time.time()})
+                msg = {"id": mid, "role": "claude", "text": text, "created": time.time()}
+                if video and os.path.isfile(video):
+                    d = os.path.join(CTX["dir"], f"msg-{mid:02d}")
+                    os.makedirs(d, exist_ok=True)
+                    shutil.copy(video, os.path.join(d, "recording.mp4"))
+                    msg.update(dir=d, kind="video", demo=True)
+                S["messages"].append(msg)
                 S["status"] = ""
             preview = re.sub(r"[*_`#>\[\]]", "", text.strip().splitlines()[0])[:90]
             threading.Thread(target=status_overlay, args=("toast Claude replied · " + preview,), daemon=True).start()
@@ -899,6 +908,7 @@ def main():
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
     ap.add_argument("--canvas", metavar="FILE|URL", help="show an HTML page, an image, or a URL (like a dev server) in the Canvas tab")
     ap.add_argument("--title", default="", help="with --canvas: a short title for it")
+    ap.add_argument("--demo", metavar="FILE", help='Claude shows you back: play {"steps": [...], "reply": "…"} in the Canvas, record it, post it')
     ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
     ap.add_argument("--end", action="store_true", help="end the conversation")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
@@ -912,6 +922,20 @@ def main():
         return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply)
     if args.status is not None:
         return post("/api/status", args.status)
+    if args.demo:
+        session = live_session()
+        if not session:
+            sys.exit("No conversation is open.")
+        import demo  # noqa: E402
+        with open(args.demo) as f:
+            spec = json.load(f)
+        out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-demo-"), "demo.mp4")
+        ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out)
+        if not ok:
+            sys.exit(f"Demo failed: {info}")
+        api(session, "/api/reply", {"text": spec.get("reply") or "Here's how it goes:", "video": out})
+        log(f"Posted the demo clip ({info}).")
+        return
     if args.point is not None:
         session = live_session()
         if not session:
