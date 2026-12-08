@@ -15,17 +15,17 @@
   const style = document.createElement('style');
   style.textContent = `
     [data-pick] { cursor: pointer; }
-    [data-pick][data-sent], form[data-send][data-sent] button { background: #f3c781 !important; color: #2f2047 !important; border-color: #f3c781 !important; }
+    [data-pick][data-sent], form[data-send][data-sent] button { background: #c4f141 !important; color: #0b0d12 !important; border-color: #c4f141 !important; }
     form[data-send][data-sent] textarea { opacity: .6; }
     /* Feedback boxes look like the recorder's own chat composer. */
     form.sat-composer { display: grid !important; gap: 8px; margin-top: 16px; font: 15px/1.45 system-ui, sans-serif; }
     form.sat-composer .sat-row { display: flex; gap: 8px; align-items: flex-end; background: #000; border: 1px solid #2a2f3a;
       border-radius: 12px; padding: 6px 6px 6px 12px; transition: border-color .15s; }
-    form.sat-composer .sat-row:focus-within { border-color: #f3c781; }
+    form.sat-composer .sat-row:focus-within { border-color: #c4f141; }
     form.sat-composer textarea { flex: 1; resize: none; border: 0 !important; outline: 0; background: transparent !important; color: #e9ebef;
       font: inherit; line-height: 1.45; padding: 6px 0 !important; margin: 0; max-height: 160px; min-height: 22px !important; box-shadow: none !important; }
     form.sat-composer button.sat-send { flex: none; width: 34px; height: 34px; padding: 0 !important; border-radius: 9px; border: 0; display: grid;
-      place-items: center; cursor: pointer; background: #f3c781; color: #2f2047; }
+      place-items: center; cursor: pointer; background: #c4f141; color: #0b0d12; }
     form.sat-composer button.sat-send:disabled { background: #1c2029; color: #4a505b; cursor: default; }
     form.sat-composer button.sat-send svg { width: 16px; height: 16px; }
     form.sat-composer .sat-hint { font-size: 12px; color: #94a3b8; }
@@ -84,9 +84,9 @@
   // and we draw a pulsing lime ring around each element, scrolling the first into view.
   const ringStyle = document.createElement('style');
   ringStyle.textContent = `
-    .sat-mark { position: absolute; pointer-events: none; z-index: 2147483647; border: 2.5px dashed #f3c781; border-radius: 20px;
+    .sat-mark { position: absolute; pointer-events: none; z-index: 2147483647; border: 2.5px dashed #c4f141; border-radius: 20px;
       background: rgba(196,241,65,.05); animation: sat-in .35s ease-out, sat-pulse 1.6s ease-in-out .35s infinite; }
-    .sat-mark b { position: absolute; left: -3px; bottom: calc(100% + 8px); white-space: nowrap; background: #f3c781; color: #2f2047;
+    .sat-mark b { position: absolute; left: -3px; bottom: calc(100% + 8px); white-space: nowrap; background: #c4f141; color: #0b0d12;
       font: 600 13px system-ui, sans-serif; padding: 3px 10px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
     @keyframes sat-in { from { transform: scale(1.15); opacity: 0; } }
     @keyframes sat-pulse { 50% { border-color: rgba(196,241,65,.45); } }`;
