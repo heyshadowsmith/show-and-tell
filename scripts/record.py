@@ -346,6 +346,8 @@ def public_state():
     order = [m for m in S["messages"] if m.get("state") != "recording"] + \
             [m for m in S["messages"] if m.get("state") == "recording"]
     for m in order:
+        if m.get("hidden"):
+            continue
         p = {k: m[k] for k in PUBLIC if k in m}
         p["thumb"] = bool(m.get("thumb"))
         p["video"] = m.get("kind") == "video" and m.get("state") in ("ready", "claimed", "answered")
@@ -596,6 +598,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 m = new_message(kind="command", state="running", text=cmd)
             threading.Thread(target=run_command, args=(m,), daemon=True).start()
             return self._send(200, {"id": m["id"]})
+        if path == "/api/clear":
+            # Start fresh without ending: empty the thread (and delete its clips) and the Canvas.
+            # Claude gets a note so it knows the slate is clean.
+            with LOCK:
+                if any(m.get("state") == "recording" for m in S["messages"]):
+                    return self._send(409, {"error": "a clip is recording"})
+                for m in S["messages"]:
+                    stop_overlay(m)
+                    if m.get("dir"):
+                        shutil.rmtree(m["dir"], ignore_errors=True)
+                S["messages"] = []
+                S["canvas"] = None
+                S["points"] = {"version": S["points"]["version"] + 1, "marks": []}
+                S["status"] = ""
+                note = new_message(kind="note", state="ready", hidden=True)
+                prompt = os.path.join(note["dir"], "prompt.md")
+                with open(prompt, "w") as f:
+                    f.write("# The user cleared the conversation\n\nThey clicked **Clear** in the recorder: the thread, "
+                            "its clips and the Canvas are empty now. Treat what follows as a fresh start; don't refer "
+                            "to the earlier messages or Canvas pages unless the user brings them up. No reply needed.\n")
+                note["prompt"] = prompt
+            return self._send(200, {"ok": True})
         if path == "/api/end":
             end_session()
             return self._send(200, {"ok": True})
@@ -606,7 +630,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["claude_seen"] = time.time()
                 ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
                 for m in ready:
-                    m["state"] = "claimed"
+                    m["state"] = "answered" if m.get("hidden") else "claimed"  # notes need no reply
                 if ready:
                     S["status"] = ""
                 return self._send(200, {"prompts": [m["prompt"] for m in ready]})

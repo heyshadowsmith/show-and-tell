@@ -47,6 +47,8 @@ also type in the chat. Then wait for the background command to finish.
 Don't poll it.
 
 - It prints one `prompt.md` path per line, oldest first (usually just one).
+- A message can also be a note that the user clicked **Clear**: the thread and
+  Canvas are empty. Start fresh, and don't reply to it.
 - A message can also be a command the user ran with the play button on a `!` code
   block in one of your replies.
   Its `prompt.md` has the command, exit code and output. It has already run, so

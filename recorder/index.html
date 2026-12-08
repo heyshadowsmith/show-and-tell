@@ -41,7 +41,12 @@
          display: grid; grid-template-columns: minmax(0, 1fr) var(--chat-w); }
   main { overflow: hidden; height: 100vh; padding: 28px clamp(20px, 3vw, 48px) 24px; }
   .wrap { max-width: 980px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-direction: row-reverse; }
+  .clear-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
+               background: transparent; border: 1px solid var(--ui-border); color: var(--ui-muted-foreground); font: 500 13.5px var(--ui-font-sans); }
+  .clear-btn:hover { color: var(--ui-foreground); background: var(--ui-muted); }
+  .clear-btn svg { width: 15px; height: 15px; }
+  .clear-btn[data-confirm] { color: #fff; background: var(--rec); border-color: transparent; }
   .shortcuts { list-style: none; margin: 12px 0 0; padding: 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 26px;
                color: var(--ui-muted-foreground); font-size: 13.5px; flex: none; }
   .shortcuts li { display: flex; align-items: center; gap: 7px; cursor: help; }
@@ -283,6 +288,7 @@
 <main>
  <div class="wrap">
   <div class="head">
+  <button type="button" class="clear-btn" id="btnClear" title="Empty the conversation and the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="clearLabel">Clear</span></button>
   <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   </div>
   <p class="sub">Show what you mean while you talk. Each clip goes to Claude Code as screenshots plus a transcript, and Claude replies in the conversation on the right.</p>
@@ -750,6 +756,12 @@ addEventListener('message', async (e) => {
   poll();
 });
 function renderCanvas(c) {
+  if (!c && canvasNow) {  // cleared
+    canvasNow = null; canvasVersion = 0;
+    $('canvas').removeAttribute('src');
+    $('canvasLabel').textContent = 'Canvas';
+    return;
+  }
   if (!c || c.version === canvasVersion) return;
   canvasNow = c;
   canvasVersion = c.version;
@@ -803,6 +815,23 @@ function animateFavicon(on) {
 }
 
 { const probe = new Image(); probe.onload = () => document.body.setAttribute('data-official-spark', ''); probe.src = '/claude-spark.png'; }
+
+// Clear: one click asks, a second click within 3 seconds empties the thread and the Canvas.
+let clearTimer = null;
+$('btnClear').addEventListener('click', async () => {
+  const b = $('btnClear');
+  if (clip) return toast('Send or discard the clip first');
+  if (!b.hasAttribute('data-confirm')) {
+    b.setAttribute('data-confirm', ''); $('clearLabel').textContent = 'Clear everything?';
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => { b.removeAttribute('data-confirm'); $('clearLabel').textContent = 'Clear'; }, 3000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  b.removeAttribute('data-confirm'); $('clearLabel').textContent = 'Clear';
+  const r = await fetch('/api/clear', { method: 'POST' }).catch(() => null);
+  if (r && r.ok) { toast('Cleared. Fresh start.'); poll(); } else toast('Could not clear');
+});
 
 function render(s) {
   renderCanvas(s.canvas);
