@@ -143,7 +143,7 @@
   .controls.dock [data-slot="button"] { width: 100%; justify-content: center; height: 2.9rem; }
   /* Camera toggle: a square icon button that turns lime when your webcam is on. */
   .controls.dock ui-button#btnCam:not(:has(> [hidden])) { flex: 0 0 2.9rem; }
-  .controls.dock #btnCam [data-slot="button"] { padding: 0; width: 2.9rem; }
+  .controls.dock #btnCam [data-slot="button"] { padding: 0; width: 2.9rem; min-width: 2.9rem; flex: 0 0 2.9rem; }  /* a square, never squeezed */
   #btnCam svg { width: 20px; height: 20px; }
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   /* Your webcam, live, so you can frame yourself. It's hidden while recording (the clip gets the
