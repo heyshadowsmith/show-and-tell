@@ -107,6 +107,8 @@
   /* While a clip records, the whole window gets a red frame, and the timer rides on the Send button. */
   body[data-rec][data-rec-window]::after { content: ""; position: fixed; inset: 0; border: 3px solid var(--rec); pointer-events: none; z-index: 50;
                           box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rec) 40%, transparent); }
+  #btnStart [data-counting] { opacity: 1; cursor: default; font-variant-numeric: tabular-nums;
+                              background: color-mix(in oklab, var(--rec) 85%, black); color: #fff; animation: pulse 0.8s ease-in-out infinite; }
   #btnStop .rec-time { font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; margin-left: 4px;
                        border-left: 1px solid oklch(1 0 0 / .35); }
   #btnStop .rec-time i { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pulse 1.2s infinite; }
@@ -467,14 +469,24 @@ async function start() {
   if (busy || clip || !screenStream || ended) return;
   busy = true;
   alertMsg('');
-  inner('btnStart').hidden = true;
+  // Keep the button in place during the 3-2-1 and let it count down, so the corner never goes empty.
+  const startBtn = inner('btnStart');
+  startBtn.disabled = true;
+  startBtn.dataset.counting = '';
   inner('btnChange').hidden = true;
   // The 3-2-1 goes across the whole screen (status overlay); this page shows its own only as a fallback.
   const screenWide = await fetch('/api/countdown', { method: 'POST' }).then((r) => r.json()).then((j) => j.overlay).catch(() => false);
   const cd = $('countdown');
   if (!screenWide) cd.style.display = 'grid';
-  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise((r) => setTimeout(r, 800)); }
+  for (const n of [3, 2, 1]) {
+    cd.textContent = n;
+    $('startLabel').textContent = `Recording in ${n}…`;
+    await new Promise((r) => setTimeout(r, 800));
+  }
   cd.style.display = 'none';
+  startBtn.disabled = false;
+  delete startBtn.dataset.counting;
+  $('startLabel').textContent = 'Record a clip';
 
   let id, overlay = false;
   try { ({ id, overlay } = await (await fetch('/api/clip', { method: 'POST' })).json()); }
