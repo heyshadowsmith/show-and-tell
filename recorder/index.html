@@ -41,7 +41,11 @@
          display: grid; grid-template-columns: minmax(0, 1fr) var(--chat-w); }
   main { overflow: hidden; height: 100vh; padding: 0; }
   .wrap { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .wrap > .head { padding: 18px clamp(20px, 3vw, 40px); margin-bottom: 0 !important; border-bottom: 1px solid var(--ui-border); }
+  /* Both headers share one height, so their bottom borders make one continuous line. */
+  :root { --head-h: 76px; }
+  .wrap > .head { height: var(--head-h); box-sizing: border-box; padding: 0 clamp(20px, 3vw, 40px); margin-bottom: 0 !important;
+                  border-bottom: 1px solid var(--ui-border); flex: none; }
+  .chat-head { height: var(--head-h); box-sizing: border-box; padding-top: 0 !important; padding-bottom: 0 !important; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
   .clear-btn { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; cursor: pointer;
                background: transparent; border: 1px solid var(--ui-border); color: var(--ui-muted-foreground); font: 500 13.5px var(--ui-font-sans); }
