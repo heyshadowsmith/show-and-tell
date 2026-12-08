@@ -17,20 +17,28 @@ EASE_IN, HOLD, EASE_OUT = 0.5, 1.8, 0.7   # seconds
 MERGE = 1.2                                # events closer than this (after a shot ends) join it
 
 
-def shots(events, t0, duration):
-    """[(start, end, cx, cy)] in video seconds, cx/cy as fractions; the last event in a shot leads."""
+PAN = 0.55   # seconds to glide from one action to the next while zoomed in
+
+
+def actions(events, t0, duration):
+    """[(t, x, y)] for clicks and typing, in video seconds, x/y as fractions of the screen."""
     out = []
     for ev in sorted(events, key=lambda e: e["t"]):
         t = ev["t"] - t0
-        if ev.get("type") not in ("click", "key") or not (0 <= t <= duration) or "x" not in ev:
-            continue
-        start = max(0.0, t - 0.15)
-        end = min(duration, t + EASE_IN + HOLD + EASE_OUT)
+        if ev.get("type") in ("click", "key") and 0 <= t <= duration and "x" in ev:
+            out.append((t, ev["x"], ev["y"]))
+    return out
+
+
+def shots(acts, duration):
+    """Zoomed stretches [(start, end)]: one per action, merged when they come close together."""
+    out = []
+    for t, _, _ in acts:
+        start, end = max(0.0, t - 0.15), min(duration, t + EASE_IN + HOLD + EASE_OUT)
         if out and start <= out[-1][1] + MERGE - EASE_OUT:
-            s, _, _, _ = out[-1]
-            out[-1] = (s, end, ev["x"], ev["y"])   # extend the shot and move to the newest point
+            out[-1] = (out[-1][0], end)
         else:
-            out.append((start, end, ev["x"], ev["y"]))
+            out.append((start, end))
     return out
 
 
@@ -39,21 +47,29 @@ def ease(expr):
     return f"(({expr})*({expr})*(3-2*({expr})))"
 
 
-def build(shots_, zoom):
-    """zoompan expressions: z(it), and x/y that keep the shot's point centred (clamped to the frame)."""
+def build(acts, shots_, zoom):
+    """zoompan expressions. Zoom rises and falls with each shot; the centre glides from action to
+    action (a sum of eased steps), so the camera pans smoothly between clicks while zoomed in."""
     if not shots_:
         return "1", "0", "0"
     env = []
-    cx = cy = "0.5"
-    for s, e, x, y in reversed(shots_):
+    for s, e in shots_:
         up = f"clip((it-{s:.3f})/{EASE_IN},0,1)"
         down = f"clip(({e:.3f}-it)/{EASE_OUT},0,1)"
         env.append(f"between(it,{s:.3f},{e:.3f})*{ease(up)}*{ease(down)}")
-        cx = f"if(between(it,{s:.3f},{e:.3f}),{x:.4f},{cx})"
-        cy = f"if(between(it,{s:.3f},{e:.3f}),{y:.4f},{cy})"
     z = f"1+{zoom - 1:.3f}*({'+'.join(env)})"
-    x = f"clip(({cx})*iw-iw/zoom/2,0,iw-iw/zoom)"
-    y = f"clip(({cy})*ih-ih/zoom/2,0,ih-ih/zoom)"
+
+    def glide(k):
+        first = acts[0][k]
+        steps = []
+        for (t, *p), (_, *q) in zip(acts[1:], acts[:-1]):
+            d = p[k - 1] - q[k - 1]
+            if abs(d) > 1e-4:
+                steps.append(f"{d:+.4f}*{ease(f'clip((it-{t - 0.15:.3f})/{PAN},0,1)')}")
+        return f"({first:.4f}{''.join(steps)})"
+    cx, cy = glide(1), glide(2)
+    x = f"clip({cx}*iw-iw/zoom/2,0,iw-iw/zoom)"
+    y = f"clip({cy}*ih-ih/zoom/2,0,ih-ih/zoom)"
     return z, x, y
 
 
@@ -72,11 +88,12 @@ def run(video, events_path, t0, out, zoom=1.6):
             events = [json.loads(l) for l in f if l.strip()]
     except (OSError, ValueError):
         events = []
-    s = shots(events, t0, duration)
+    acts = actions(events, t0, duration)
+    s = shots(acts, duration)
     if not s:
         shutil.copyfile(video, out)
         return 0
-    z, x, y = build(s, zoom)
+    z, x, y = build(acts, s, zoom)
     # Upscale 2x first so zoompan's whole-pixel steps don't make the pan judder, then back down.
     vf = (f"scale={w * 2}:{h * 2}:flags=lanczos,zoompan=z='{z}':x='{x}':y='{y}':d=1:s={w}x{h}:fps=30,"
           f"setsar=1")
