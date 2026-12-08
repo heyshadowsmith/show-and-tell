@@ -279,6 +279,42 @@
     main { overflow: visible; height: auto; }
     .stage { aspect-ratio: 16/9; flex: none; }
   }
+  /* ---------------- motion: small, quick, eased; nothing loops unless it means "something is happening" */
+  :root { --ease-out: cubic-bezier(.2,.8,.2,1); --ease-pop: cubic-bezier(.3,1.35,.5,1); }
+  /* Messages arrive from their side: yours from the right, Claude's from the left; the reply text follows its header. */
+  .msg.user { animation: in-right .32s var(--ease-out) both; }
+  .msg.claude { animation: in-left .32s var(--ease-out) both; }
+  .msg.claude .bubble, .msg.claude .demo-clip { animation: fade-up .34s var(--ease-out) .06s both; }
+  @keyframes in-right { from { opacity: 0; transform: translateX(12px); } }
+  @keyframes in-left { from { opacity: 0; transform: translateX(-12px); } }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes pop-in { from { opacity: 0; transform: scale(.94); } }
+  /* Buttons lift a pixel on hover and give a little on press. */
+  [data-slot="button"], .clear-btn, .copy { transition: transform .12s var(--ease-out), background-color .18s, color .18s, border-color .18s, box-shadow .18s, opacity .18s; }
+  [data-slot="button"]:hover:not([data-disabled]):not(:disabled), .clear-btn:hover { transform: translateY(-1px); }
+  [data-slot="button"]:active:not([data-disabled]):not(:disabled), .clear-btn:active, .copy:active { transform: scale(.97); }
+  /* The bottom-right buttons swap in with a soft pop (Record → Discard + Send, and back). */
+  .controls.dock ui-button:not(:has(> [hidden])) [data-slot="button"] { animation: pop-in .22s var(--ease-pop) both; }
+  /* Code blocks: the copy / run button stays quiet until you're over the block. */
+  .codeblock .copy { opacity: .55; }
+  .codeblock:hover .copy, .copy:focus-visible, .copy[data-done] { opacity: 1; }
+  /* Listening: the presence dot breathes, slowly. */
+  .presence[data-on] i { animation: breathe 2.6s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--ui-primary) 8%, transparent); } }
+  /* Clips: the thumbnail and the playable video fade in as they arrive. */
+  .clip .media img, .clip .media video, .demo-clip video { animation: fade-in .45s var(--ease-out) both; }
+  /* The Canvas cross-fades when Claude shows something new; its label follows. */
+  iframe#canvas { transition: opacity .28s var(--ease-out), scale .28s var(--ease-out); }
+  iframe#canvas[data-swapping] { opacity: 0; scale: .985; }
+  .canvas-title[data-fresh] { animation: fade-up .3s var(--ease-out) both; }
+  /* Clear: the conversation sinks away before it empties. */
+  .thread[data-clearing] > * { transition: opacity .22s, transform .22s var(--ease-out); opacity: 0; transform: translateY(8px); }
+  /* The shortcuts' icons nudge when you hover them. */
+  .shortcuts li svg { transition: transform .18s var(--ease-pop); }
+  .shortcuts li:hover svg { transform: translateY(-1px) rotate(-6deg); }
+  /* The welcome note settles in once. */
+  .welcome { animation: fade-up .5s var(--ease-out) .1s both; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -776,7 +812,15 @@ function renderCanvas(c) {
   // Pages Claude wrote run sandboxed with no access to this page's API. A URL (the user's own
   // app) is another origin anyway, so it keeps its own storage and cookies.
   $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups');
-  $('canvas').src = c.url || '/canvas/?v=' + c.version;
+  const frame = $('canvas'), next = c.url || '/canvas/?v=' + c.version;
+  if (frame.getAttribute('src') && !firstRender) {  // cross-fade: out, swap, back in once it has loaded
+    frame.setAttribute('data-swapping', '');
+    setTimeout(() => { frame.src = next; }, 200);
+    frame.addEventListener('load', () => requestAnimationFrame(() => frame.removeAttribute('data-swapping')), { once: true });
+    setTimeout(() => frame.removeAttribute('data-swapping'), 2500);  // never stay hidden
+  } else frame.src = next;
+  const label = document.querySelector('.canvas-title');
+  label.removeAttribute('data-fresh'); void label.offsetWidth; label.setAttribute('data-fresh', '');
   $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
   if (firstRender) return;  // already there when the page loaded
 }
@@ -837,8 +881,11 @@ $('btnClear').addEventListener('click', async () => {
   }
   clearTimeout(clearTimer);
   b.removeAttribute('data-confirm'); $('clearLabel').textContent = 'Clear';
+  $('thread').setAttribute('data-clearing', '');
+  await new Promise((res) => setTimeout(res, 230));
   const r = await fetch('/api/clear', { method: 'POST' }).catch(() => null);
-  if (r && r.ok) { toast('Cleared. Fresh start.'); poll(); } else toast('Could not clear');
+  if (r && r.ok) { toast('Cleared. Fresh start.'); await poll(); } else toast('Could not clear');
+  $('thread').removeAttribute('data-clearing');
 });
 
 function render(s) {
