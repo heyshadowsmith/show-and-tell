@@ -201,6 +201,11 @@
   .clip video, .clip .ph { display: block; width: 100%; aspect-ratio: 16/9; background: #000; object-fit: contain; }
   .clip .ph { display: grid; place-items: center; color: var(--ui-muted-foreground); font-size: 13px; gap: 8px; align-content: center; }
   .clip .ph .live { display: flex; gap: 8px; align-items: center; color: #fff; font-weight: 600; }
+  /* A clip being processed shows the logo's scan, same as the header. */
+  .logo-scan { width: 34px; height: 34px; overflow: visible; }
+  .logo-scan .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+                   transform-origin: 16px 16px; animation: corners 1.8s ease-in-out infinite; }
+  .logo-scan .lscan { fill: var(--ui-primary); animation: scan 1.1s ease-in-out infinite alternate; }
   .spinner { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--ui-border); border-top-color: var(--ui-primary); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   .clip .body { padding: 9px 12px 10px; display: grid; gap: 6px; }
@@ -680,7 +685,7 @@ function renderUser(m, s) {
     } else if (mode === 'live') {
       media.innerHTML = '<div class="ph"><span class="live"><span class="live-dot"></span>Recording…</span></div>';
     } else if (mode === 'busy') {
-      media.innerHTML = '<div class="ph"><div class="spinner"></div><span></span></div>';
+      media.innerHTML = '<div class="ph"><svg class="logo-scan" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg><span></span></div>';
       media.querySelector('span').textContent = (m.step || 'Processing') + '…';
     } else {
       media.innerHTML = '<div class="ph">Couldn\'t process this clip</div>';
