@@ -1,76 +1,99 @@
 #!/usr/bin/env python3
-"""The follow camera for demo takes: zoom in smoothly where you click or type, hold while you keep
-going, and ease back out to the full screen. Pointer rests don't count: only real actions.
+"""The follow camera for demo takes. Three levels of attention:
 
-  follow.py VIDEO EVENTS.jsonl T0 OUT.mp4 [--zoom 1.6]
+  * idle (nothing moving for a while): the full screen
+  * the pointer is moving: a gentle zoom (1.3x) that follows it, so viewers can follow its journey
+    without the frame lurching
+  * a click or typing: a close zoom (1.9x) on that spot, then it relaxes back to following
 
-EVENTS.jsonl is the overlay's --track output (click / key with x, y as fractions of the screen and
-t as epoch seconds); T0 is the epoch time the video started. Nearby events are merged into one
-"shot", so the camera doesn't bounce. With no events, the video is copied unchanged.
+  follow.py VIDEO EVENTS.jsonl T0 OUT.mp4
+
+EVENTS.jsonl is the overlay's --track output: move / click / key with x, y as fractions of the screen
+and t as epoch seconds; T0 is the epoch time the video started. The camera is simulated frame by frame
+with smoothing (so it eases rather than jumps), sampled into keyframes, and rendered with ffmpeg's
+zoompan. With no events, the video is copied unchanged.
 """
 import argparse
 import json
 import shutil
 import subprocess
 
-EASE_IN, HOLD, EASE_OUT = 0.5, 1.8, 0.7   # seconds
-MERGE = 1.2                                # events closer than this (after a shot ends) join it
+FPS = 30
+Z_IDLE, Z_MOVE, Z_ACT = 1.0, 1.3, 1.9
+MOVE_HOLD = 1.6      # keep following this long after the pointer last moved
+ACT_HOLD = 1.4       # stay close this long after a click or keystroke
+IDLE_AFTER = 2.5     # back to the full screen after this long with nothing happening
+TAU_ZOOM = 0.55      # smoothing (seconds): bigger is calmer
+TAU_PAN = 0.40
+KEYS_PER_SEC = 4     # keyframes for the render (the path is smooth, so this is plenty)
 
 
-PAN = 0.55   # seconds to glide from one action to the next while zoomed in
-
-
-def actions(events, t0, duration):
-    """[(t, x, y)] for clicks and typing, in video seconds, x/y as fractions of the screen."""
+def load(events_path, t0, duration):
+    try:
+        with open(events_path) as f:
+            evs = [json.loads(l) for l in f if l.strip()]
+    except (OSError, ValueError):
+        return []
     out = []
-    for ev in sorted(events, key=lambda e: e["t"]):
-        t = ev["t"] - t0
-        if ev.get("type") in ("click", "key") and 0 <= t <= duration and "x" in ev:
-            out.append((t, ev["x"], ev["y"]))
-    return out
+    for ev in evs:
+        t = ev.get("t", 0) - t0
+        if ev.get("type") in ("move", "click", "key", "dwell") and "x" in ev and 0 <= t <= duration:
+            out.append((t, ev["type"], float(ev["x"]), float(ev["y"])))
+    return sorted(out)
 
 
-def shots(acts, duration):
-    """Zoomed stretches [(start, end)]: one per action, merged when they come close together."""
-    out = []
-    for t, _, _ in acts:
-        start, end = max(0.0, t - 0.15), min(duration, t + EASE_IN + HOLD + EASE_OUT)
-        if out and start <= out[-1][1] + MERGE - EASE_OUT:
-            out[-1] = (out[-1][0], end)
+def simulate(evs, duration):
+    """[(t, zoom, cx, cy)] per frame. Targets come from the events; the camera eases toward them."""
+    frames = int(duration * FPS)
+    path, i = [], 0
+    last_move = last_act = -1e9
+    px, py = 0.5, 0.5          # where the pointer is
+    z, cx, cy = Z_IDLE, 0.5, 0.5
+    dt = 1 / FPS
+    a_zoom, a_pan = dt / (TAU_ZOOM + dt), dt / (TAU_PAN + dt)
+    for f in range(frames):
+        t = f * dt
+        while i < len(evs) and evs[i][0] <= t:
+            _, kind, px, py = evs[i]
+            if kind in ("click", "key"):
+                last_act = evs[i][0]
+            if kind in ("move", "click", "key"):
+                last_move = evs[i][0]
+            i += 1
+        if t - last_act < ACT_HOLD:
+            zt = Z_ACT
+        elif t - max(last_move, last_act) < IDLE_AFTER:
+            zt = Z_MOVE  # following, plus a beat of stillness before letting go
         else:
-            out.append((start, end))
-    return out
+            zt = Z_IDLE
+        # aim at the pointer; as the camera zooms out, the centre drifts home to the middle
+        w = min(1, (z - 1) / (Z_MOVE - 1))
+        tx, ty = 0.5 + (px - 0.5) * w, 0.5 + (py - 0.5) * w
+        z += (zt - z) * a_zoom
+        cx += (tx - cx) * a_pan
+        cy += (ty - cy) * a_pan
+        half = 0.5 / z  # keep the view inside the frame
+        cx, cy = min(max(cx, half), 1 - half), min(max(cy, half), 1 - half)
+        path.append((t, z, cx, cy))
+    return path
 
 
-def ease(expr):
-    """Smoothstep of a 0..1 expression, for gentle starts and stops."""
-    return f"(({expr})*({expr})*(3-2*({expr})))"
+def keyframes(path):
+    step = max(1, FPS // KEYS_PER_SEC)
+    keys = path[::step]
+    if keys[-1] is not path[-1]:
+        keys.append(path[-1])
+    return keys
 
 
-def build(acts, shots_, zoom):
-    """zoompan expressions. Zoom rises and falls with each shot; the centre glides from action to
-    action (a sum of eased steps), so the camera pans smoothly between clicks while zoomed in."""
-    if not shots_:
-        return "1", "0", "0"
-    env = []
-    for s, e in shots_:
-        up = f"clip((it-{s:.3f})/{EASE_IN},0,1)"
-        down = f"clip(({e:.3f}-it)/{EASE_OUT},0,1)"
-        env.append(f"between(it,{s:.3f},{e:.3f})*{ease(up)}*{ease(down)}")
-    z = f"1+{zoom - 1:.3f}*({'+'.join(env)})"
-
-    def glide(k):
-        first = acts[0][k]
-        steps = []
-        for (t, *p), (_, *q) in zip(acts[1:], acts[:-1]):
-            d = p[k - 1] - q[k - 1]
-            if abs(d) > 1e-4:
-                steps.append(f"{d:+.4f}*{ease(f'clip((it-{t - 0.15:.3f})/{PAN},0,1)')}")
-        return f"({first:.4f}{''.join(steps)})"
-    cx, cy = glide(1), glide(2)
-    x = f"clip({cx}*iw-iw/zoom/2,0,iw-iw/zoom)"
-    y = f"clip({cy}*ih-ih/zoom/2,0,ih-ih/zoom)"
-    return z, x, y
+def expr(keys, k):
+    """Linear interpolation between keyframes, written as a start value plus ramps."""
+    out = [f"{keys[0][k]:.4f}"]
+    for (t0, *a), (t1, *b) in zip(keys, keys[1:]):
+        d = b[k - 1] - a[k - 1]
+        if abs(d) > 1e-4:
+            out.append(f"{d:+.4f}*clip((it-{t0:.3f})/{t1 - t0:.3f},0,1)")
+    return "".join(out)
 
 
 def probe(video):
@@ -81,31 +104,30 @@ def probe(video):
     return j["streams"][0]["width"], j["streams"][0]["height"], float(j["format"]["duration"])
 
 
-def run(video, events_path, t0, out, zoom=1.6):
+def run(video, events_path, t0, out):
     w, h, duration = probe(video)
-    try:
-        with open(events_path) as f:
-            events = [json.loads(l) for l in f if l.strip()]
-    except (OSError, ValueError):
-        events = []
-    acts = actions(events, t0, duration)
-    s = shots(acts, duration)
-    if not s:
+    evs = load(events_path, t0, duration)
+    if not evs:
         shutil.copyfile(video, out)
         return 0
-    z, x, y = build(acts, s, zoom)
-    # Upscale 2x first so zoompan's whole-pixel steps don't make the pan judder, then back down.
-    vf = (f"scale={w * 2}:{h * 2}:flags=lanczos,zoompan=z='{z}':x='{x}':y='{y}':d=1:s={w}x{h}:fps=30,"
-          f"setsar=1")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", vf, "-map", "0:v", "-map", "0:a?",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
-                    "-c:a", "copy", "-movflags", "+faststart", out], check=True, capture_output=True, text=True)
-    return len(s)
+    keys = keyframes(simulate(evs, duration))
+    z, cx, cy = expr(keys, 1), expr(keys, 2), expr(keys, 3)
+    x = f"({cx})*iw-iw/zoom/2"
+    y = f"({cy})*ih-ih/zoom/2"
+    # Long expressions go in a script file (no shell or option-length limits).
+    script = out + ".filter"
+    with open(script, "w") as f:
+        f.write(f"scale={w * 2}:{h * 2}:flags=lanczos,"
+                f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s={w}x{h}:fps={FPS},setsar=1")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-/filter:v", script,
+                    "-map", "0:v", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+                    "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", out],
+                   check=True, capture_output=True, text=True)
+    return len(keys)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video"); ap.add_argument("events"); ap.add_argument("t0", type=float); ap.add_argument("out")
-    ap.add_argument("--zoom", type=float, default=1.6)
     a = ap.parse_args()
-    print(run(a.video, a.events, a.t0, a.out, a.zoom), "shots")
+    print(run(a.video, a.events, a.t0, a.out), "keyframes")
