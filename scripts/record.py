@@ -113,12 +113,28 @@ def compose(out_dir):
     """Build recording.mp4 (screen + audio, for playback) and screen.mp4 (screen only, for screenshots)."""
     screen = os.path.join(out_dir, "screen.webm")
     mic = os.path.join(out_dir, "mic.webm")
+    cam = os.path.join(out_dir, "cam.webm")
     s_streams, m_streams = probe_streams(screen), probe_streams(mic)
+    has_cam = os.path.exists(cam) and "video" in probe_streams(cam)
     if "video" not in s_streams:
         raise RuntimeError("The screen recording is empty. Was screen sharing stopped before recording started?")
 
     inputs = ["-i", screen] + (["-i", mic] if "audio" in m_streams else [])
-    filters = ["[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,split=2[vout][scr2]"]
+    if not has_cam:
+        filters = ["[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,split=2[vout][scr2]"]
+    else:
+        # Webcam on: your face in a round bubble with a thin lime ring, bottom left, burned into
+        # recording.mp4 (the one you watch and download). screen.mp4 stays clean for screenshots.
+        ci = len(inputs) // 2
+        inputs += ["-i", cam]
+        ring = "gt(hypot(X-W/2,Y-H/2),W/2-W*0.025)"
+        filters = [
+            "[0:v]scale=w='min(1920,iw)':h=-2,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,split=2[base][scr2]",
+            f"[{ci}:v]crop='min(iw,ih)':'min(iw,ih)',scale=320:320,hflip,format=yuva420p,"
+            f"geq=lum='if({ring},194,lum(X,Y))':cb='if({ring},57,cb(X,Y))':cr='if({ring},121,cr(X,Y))'"
+            ":a='if(lte(hypot(X-W/2,Y-H/2),W/2),255,0)'[cam]",
+            "[base][cam]overlay=x=40:y=H-h-40:eof_action=pass[vout]",
+        ]
     audio = (["[0:a]"] if "audio" in s_streams else []) + (["[1:a]"] if "audio" in m_streams else [])
     if len(audio) == 2:
         filters.append("[0:a][1:a]amix=inputs=2:duration=longest:normalize=0[aout]")
@@ -393,8 +409,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _file(self, path, ctype):
-        """Serve a file, with Range support so <video> can seek."""
+    def _file(self, path, ctype, download=None):
+        """Serve a file, with Range support so <video> can seek. download= names it as an attachment."""
         if not path or not os.path.exists(path):
             return self._send(404, {"error": "not found"})
         size = os.path.getsize(path)
@@ -417,6 +433,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
         self.send_header("Content-Length", str(end - start + 1))
         if code == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -490,7 +508,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(404, {"error": "not found"})
             if path == "/media/thumb":
                 return self._file(m.get("thumb"), "image/jpeg")
-            return self._file(os.path.join(m["dir"], "recording.mp4"), "video/mp4")
+            name = None
+            if parse_qs(url.query).get("download"):
+                name = "show-and-tell-" + time.strftime("%Y-%m-%d-%H%M", time.localtime(m.get("created") or time.time())) + ".mp4"
+            return self._file(os.path.join(m["dir"], "recording.mp4"), "video/mp4", name)
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
@@ -522,7 +543,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/chunk":
             kind = parse_qs(url.query).get("kind", [""])[0]
             m = self._msg(url.query)
-            if kind not in ("screen", "mic") or not m or m.get("state") != "recording":
+            if kind not in ("screen", "mic", "cam") or not m or m.get("state") != "recording":
                 return self._send(400, {"error": "bad chunk"})
             with open(os.path.join(m["dir"], f"{kind}.webm"), "ab") as f:
                 f.write(body)

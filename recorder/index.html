@@ -141,6 +141,25 @@
   .controls.dock ui-button:not(:has(> [hidden])) { flex: 1; }
   .controls.dock ui-button:has(> [hidden]) { display: none; }
   .controls.dock [data-slot="button"] { width: 100%; justify-content: center; height: 2.9rem; }
+  /* Camera toggle: a square icon button that turns lime when your webcam is on. */
+  .controls.dock ui-button#btnCam:not(:has(> [hidden])) { flex: 0 0 2.9rem; }
+  .controls.dock #btnCam [data-slot="button"] { padding: 0; width: 2.9rem; }
+  #btnCam svg { width: 20px; height: 20px; }
+  #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
+  /* Your webcam, live, so you can frame yourself. It's hidden while recording (the clip gets the
+     bubble burned in instead), so it never shows up twice. */
+  .cam-bubble { position: absolute; left: 22px; bottom: 22px; width: 150px; height: 150px; border-radius: 50%; object-fit: cover;
+                transform: scaleX(-1); box-shadow: 0 0 0 3px var(--ui-primary), 0 12px 30px rgba(0,0,0,.5); z-index: 6; display: none; }
+  .cam-bubble[data-on] { display: block; animation: fade-up .3s var(--ease-out) both; }
+  body[data-rec] .cam-bubble { display: none; }
+  /* Download on every clip: top right of the video, shows on hover. */
+  .media { position: relative; }
+  .media .dl { position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+               border-radius: 999px; background: rgba(11,13,18,.82); border: 1px solid var(--ui-border); color: var(--ui-foreground);
+               font: 600 12.5px var(--ui-font-sans); text-decoration: none; opacity: 0; transition: opacity .15s; backdrop-filter: blur(6px); }
+  .media:hover .dl, .media .dl:focus-visible { opacity: 1; }
+  .media .dl:hover { color: var(--ui-primary); border-color: var(--ui-primary); }
+  .media .dl svg { width: 14px; height: 14px; }
   .controls [data-slot="button"] { height: 2.5rem; padding-inline: 1.25rem; font-weight: 600; }
   [data-slot="button"] svg { width: 16px; height: 16px; }
   [data-slot="button"][data-variant="ghost"] { border-color: transparent; background: transparent; color: var(--ui-muted-foreground); }
@@ -396,6 +415,7 @@
     </div>
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
+    <video class="cam-bubble" id="camPreview" muted playsinline autoplay aria-label="Your camera"></video>
     <div class="field" id="field" aria-hidden="true"><canvas></canvas></div>
     <div class="empty canvas-empty" id="canvasEmpty">
       <h2 class="cta">What should Claude show you?</h2>
@@ -457,6 +477,9 @@
       <ui-button id="btnSetup"><button data-variant="solid">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
         Share screen</button></ui-button>
+      <ui-button id="btnCam"><button data-variant="ghost" hidden aria-pressed="false" title="Camera: put your face in the clip" aria-label="Camera">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
+        </button></ui-button>
       <ui-button id="btnStart"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
         <span id="startLabel">Record</span></button></ui-button>
@@ -471,7 +494,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const inner = (id) => $(id).querySelector('button');
-let screenStream = null, micStream = null;
+let screenStream = null, micStream = null, camStream = null;
 let clip = null;     // the clip being recorded: { id, recorders, uploads, failed, discarded }
 let busy = false, startedAt = 0, tick = null, ended = false;
 
@@ -493,6 +516,7 @@ function setStep(n) {
   inner('btnStop').hidden = n !== 3;
   inner('btnChange').hidden = n !== 2;
   inner('btnDiscard').hidden = n !== 3;
+  inner('btnCam').hidden = n !== 2;
   document.body.toggleAttribute('data-rec', n === 3);
   setTimeout(() => recFavicon(n === 3));  // after the script has finished loading (favicon setup lives further down)
 }
@@ -627,6 +651,7 @@ async function start() {
   const c = clip = { id, recorders: [], uploads: {}, failed: false, discarded: false, surface };
   makeRecorder(c, 'screen', screenStream, pickMime());
   if (micStream) makeRecorder(c, 'mic', micStream, audioMime());
+  if (camStream) makeRecorder(c, 'cam', camStream, pickMime());
   c.recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
   startedAt = Date.now();
   c.t0 = startedAt / 1000; // lines up the overlay's clicks and drawings with the video
@@ -652,6 +677,26 @@ function reportDock() {
   });
 }
 addEventListener('resize', reportDock);
+
+// The camera: off by default. On, your webcam shows in a bubble so you can frame yourself, and
+// every clip you record gets you in a round bubble, bottom left, ready to download as a demo.
+async function toggleCam() {
+  const b = inner('btnCam');
+  if (camStream) {
+    camStream.getTracks().forEach((t) => t.stop()); camStream = null;
+    $('camPreview').srcObject = null; $('camPreview').removeAttribute('data-on');
+    b.setAttribute('aria-pressed', 'false'); toast('Camera off');
+    localStorage.removeItem('st-cam');
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+  } catch (e) { alertMsg('The camera was blocked.', e.message); return; }
+  $('camPreview').srcObject = camStream; $('camPreview').setAttribute('data-on', '');
+  b.setAttribute('aria-pressed', 'true'); toast('Camera on: you’ll be in the clip');
+  localStorage.setItem('st-cam', '1');
+}
+inner('btnCam').addEventListener('click', toggleCam);
 
 async function endClip() {
   const c = clip;
@@ -816,7 +861,8 @@ function renderUser(m, s) {
   if (media.dataset.mode !== mode || (mode === 'busy' && media.dataset.step !== m.step)) {
     media.dataset.mode = mode; media.dataset.step = m.step || '';
     if (mode === 'video') {
-      media.innerHTML = `<video controls preload="metadata" playsinline ${m.thumb ? `poster="/media/thumb?id=${m.id}"` : ''} src="/media/video?id=${m.id}"></video>`;
+      media.innerHTML = `<video controls preload="metadata" playsinline ${m.thumb ? `poster="/media/thumb?id=${m.id}"` : ''} src="/media/video?id=${m.id}"></video>`
+        + `<a class="dl" href="/media/video?id=${m.id}&download=1" download title="Download this clip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download</a>`;
     } else if (mode === 'live') {
       media.innerHTML = '<div class="ph"><span class="live"><span class="live-dot"></span>Recording…</span></div>';
     } else if (mode === 'busy') {
