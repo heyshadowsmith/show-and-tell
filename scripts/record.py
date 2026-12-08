@@ -31,6 +31,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -217,7 +218,7 @@ def status_watch():
     while not S["ended"]:
         with LOCK:
             working = any(m.get("state") == "claimed" for m in S["messages"])
-            want = ("busy " + (S["status"] or "Claude is working…")) if working else "idle"
+            want = "busy" if working else "idle"  # just the light around the edge; the chat says what Claude is doing
         if want != STATUS["shown"] and (working or STATUS["proc"]):
             if status_overlay(want):
                 STATUS["shown"] = want
@@ -601,6 +602,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["next_id"] += 1
                 S["messages"].append({"id": mid, "role": "claude", "text": text, "created": time.time()})
                 S["status"] = ""
+            preview = re.sub(r"[*_`#>\[\]]", "", text.strip().splitlines()[0])[:90]
+            threading.Thread(target=status_overlay, args=("toast Claude replied · " + preview,), daemon=True).start()
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
         if path == "/api/canvas":
             req = json.loads(body or b"{}")
@@ -621,6 +624,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with LOCK:
                 v = (S["canvas"] or {}).get("version", 0) + 1
                 S["canvas"] = canvas | {"title": title, "version": v}
+            threading.Thread(target=status_overlay, args=("toast Canvas updated" + (f" · {title}" if title else ""),), daemon=True).start()
             return self._send(200, {"ok": True, "version": v})
         if path == "/api/point":
             # Claude pointing back: marks to draw on the stage. Each is either {"selector", "label"}
@@ -677,8 +681,7 @@ def serve(args, extra):
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=build_overlay, daemon=True).start()
-    # The screen-wide "Claude is working" light is off: the chat's own indicator is enough.
-    # status_watch() can be started here again to bring it back.
+    threading.Thread(target=status_watch, daemon=True).start()
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:

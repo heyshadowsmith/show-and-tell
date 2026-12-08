@@ -740,7 +740,6 @@ function renderCanvas(c) {
   $('canvasLabel').textContent = c.title ? 'Canvas · ' + c.title : 'Canvas';
   if (firstRender) return;  // already there when the page loaded
   showView('canvas');
-  toast('Claude updated the canvas');
 }
 
 // Claude pointing back. Selector marks go to the Canvas page (kit.js draws them there);
@@ -796,7 +795,7 @@ function render(s) {
   const claudeCount = s.messages.filter((m) => m.role === 'claude').length;
   if (lastClaudeCount >= 0 && claudeCount > lastClaudeCount) {
     if (document.hidden) { unread += claudeCount - lastClaudeCount; document.title = `(${unread}) Claude replied`; }
-    else toast('Claude replied');
+    // the reply notice shows in the screen's bottom-left corner (status overlay)
   }
   lastClaudeCount = claudeCount;
   if (nearBottom || thread.scrollHeight !== before && nearBottom) thread.scrollTop = thread.scrollHeight;

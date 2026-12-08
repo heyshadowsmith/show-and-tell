@@ -405,6 +405,7 @@ func placeDock(_ n: [CGFloat]) {
 //   countdown N   big 3-2-1 before a clip starts
 //   busy TEXT     a lime light sweeping around the screen edge, and a pill with TEXT
 //   idle          hide the busy indicator
+//   toast TEXT    a notification in the bottom-left corner for a few seconds
 final class StatusView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.set()
@@ -454,6 +455,29 @@ final class StatusView: NSView {
             }
         }
 
+        // A notification in the bottom-left corner (Claude replied, the Canvas changed).
+        if let toastAt = st.toastAt, !st.toast.isEmpty {
+            let age = t - toastAt, life = 4.5
+            if age < life {
+                let a = CGFloat(min(1, min(age / 0.2, (life - age) / 0.5)))
+                let label = st.toast as NSString
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(a)]
+                let size = label.size(withAttributes: attrs)
+                let pill = NSRect(x: 26, y: 26 + (1 - a) * -8, width: min(size.width, 520) + 48, height: size.height + 18)
+                NSColor(white: 0.08, alpha: 0.94 * a).setFill()
+                let bg = NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2)
+                bg.fill()
+                lime.withAlphaComponent(0.7 * a).setStroke()
+                bg.lineWidth = 1.5
+                bg.stroke()
+                lime.withAlphaComponent(a).setFill()
+                NSBezierPath(ovalIn: NSRect(x: pill.minX + 16, y: pill.midY - 4.5, width: 9, height: 9)).fill()
+                label.draw(in: NSRect(x: pill.minX + 34, y: pill.minY + 9, width: min(size.width, 520) + 4, height: size.height),
+                           withAttributes: attrs)
+            }
+        }
+
         if let n = st.countdown {
             NSColor(white: 0, alpha: 0.35).setFill()
             bounds.fill()
@@ -473,6 +497,8 @@ final class StatusCtl {
     var text = ""
     var countdown: Int? = nil
     var countdownTimer: Timer? = nil
+    var toast = ""
+    var toastAt: TimeInterval? = nil
 
     func setup() {
         for screen in NSScreen.screens {
@@ -490,7 +516,8 @@ final class StatusCtl {
             views.append(v)
         }
         Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in
-            if self.busy || self.countdown != nil { self.redraw() }
+            let toasting = self.toastAt.map { Date().timeIntervalSince1970 - $0 < 5 } ?? false
+            if self.busy || self.countdown != nil || toasting { self.redraw() }
         }
     }
 
@@ -505,6 +532,8 @@ final class StatusCtl {
             busy = true; text = arg
         case "idle":
             busy = false; text = ""
+        case "toast":
+            toast = arg; toastAt = Date().timeIntervalSince1970
         case "countdown":
             var n = Int(arg) ?? 3
             countdown = n
