@@ -30,4 +30,11 @@ if [ "$(uname)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then
   swiftc -O "$(dirname "$0")/overlay.swift" -o "$HOME/.show-and-tell/bin/overlay" && echo "Overlay built."
 fi
 
+# The Show & Tell concierge agent, linked into Claude Code's agents folder.
+mkdir -p "$HOME/.claude/agents"
+for f in "$(cd "$(dirname "$0")/.." && pwd)"/agents/*.md; do
+  ln -sf "$f" "$HOME/.claude/agents/$(basename "$f")"
+done
+echo "Concierge agent linked into ~/.claude/agents."
+
 "$VENV/bin/python" -c "import faster_whisper, numpy; print('show-and-tell setup OK (faster-whisper', faster_whisper.__version__ + ')')"

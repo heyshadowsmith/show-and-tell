@@ -143,6 +143,16 @@ code blocks, **bold**, links). Keep them short and conversational, the way
 you'd answer in chat. Also give the same summary in the terminal. To end the
 conversation yourself: `record.py --end`.
 
+### The concierge
+
+`agents/show-and-tell-concierge.md` (linked into `~/.claude/agents` by setup)
+knows every feature and the patterns that work; see `references/playbook.md`.
+Hand it the work of **designing a Canvas page** (option boards with Pick
+buttons, plans, code views, wireframes, diagrams, a tour) or answering "how do
+I…" about Show & Tell, and keep the conversation loop yourself: it shows things
+on the Canvas but never replies or restarts. Read the playbook yourself at the
+start of a long session.
+
 ## 2b. Using an existing video
 
 ```bash
