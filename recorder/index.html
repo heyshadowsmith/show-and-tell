@@ -75,6 +75,14 @@
   .stage #canvasEmpty { display: none; }
   .stage[data-view="canvas"] iframe#canvas[src] { display: block; }
   .stage[data-view="canvas"] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
+  /* Claude pointing back: rings drawn over the stage (x/y marks). Canvas elements get theirs from kit.js. */
+  .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+  .mark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
+          box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-in .35s ease-out, ring-pulse 1.6s ease-in-out .35s infinite; }
+  .mark b { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; white-space: nowrap; background: var(--ui-primary);
+            color: var(--ui-primary-foreground); font: 600 13px var(--ui-font-sans); padding: 3px 10px; border-radius: 999px; }
+  @keyframes ring-in { from { scale: 1.8; opacity: 0; } }
+  @keyframes ring-pulse { 50% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--ui-primary) 0%, transparent); } }
   /* While Claude works, the stage says so: a sweeping lime edge plus a pill with the current step. */
   .busy { position: absolute; left: 50%; bottom: 16px; translate: -50% 8px; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
           padding: 7px 16px 7px 12px; border-radius: 999px; background: oklch(0.16 0.01 260 / .88); backdrop-filter: blur(8px);
@@ -275,6 +283,7 @@
     <div class="badge" id="badge"><span class="dot"></span><span id="timer">00:00</span></div>
     <div class="countdown" id="countdown">3</div>
     <div class="toast" id="toast" role="status"></div>
+    <div class="marks" id="marks"></div>
     <div class="busy" id="stageBusy" aria-hidden="true"><span class="spark"></span><span id="stageBusyText">Claude is working…</span></div>
   </div>
 
@@ -728,8 +737,30 @@ function renderCanvas(c) {
   toast('Claude updated the canvas');
 }
 
+// Claude pointing back. Selector marks go to the Canvas page (kit.js draws them there);
+// x/y marks are drawn over the stage itself, on either tab.
+let pointsVersion = 0, canvasMarks = [];
+function sendCanvasMarks() {
+  if (canvasNow && !canvasNow.url) $('canvas').contentWindow?.postMessage({ showAndTell: 'point', marks: canvasMarks }, '*');
+}
+$('canvas').addEventListener('load', sendCanvasMarks);
+function renderPoints(p) {
+  if (!p || p.version === pointsVersion) return;
+  pointsVersion = p.version;
+  canvasMarks = p.marks.filter((m) => m.selector);
+  sendCanvasMarks();
+  $('marks').replaceChildren(...p.marks.filter((m) => m.x != null).map((m) => {
+    const d = document.createElement('div');
+    d.className = 'mark'; d.style.left = m.x + '%'; d.style.top = m.y + '%';
+    if (m.label) { const b = document.createElement('b'); b.textContent = m.label; d.append(b); }
+    return d;
+  }));
+  if (!firstRender && canvasMarks.length && canvasNow) showView('canvas');
+}
+
 function render(s) {
   renderCanvas(s.canvas);
+  renderPoints(s.points);
   firstRender = false;
   const thread = $('thread');
   const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;

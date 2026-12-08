@@ -80,6 +80,42 @@
     if (field) field.readOnly = true;
   });
 
+  // Claude pointing back: the recorder sends {showAndTell: 'point', marks: [{selector, label}]}
+  // and we draw a pulsing lime ring around each element, scrolling the first into view.
+  const ringStyle = document.createElement('style');
+  ringStyle.textContent = `
+    .sat-mark { position: absolute; pointer-events: none; z-index: 2147483647; border: 3px solid #c4f141; border-radius: 14px;
+      box-shadow: 0 0 0 4px rgba(196,241,65,.25); animation: sat-in .35s ease-out, sat-pulse 1.6s ease-in-out .35s infinite; }
+    .sat-mark b { position: absolute; left: -3px; bottom: calc(100% + 8px); white-space: nowrap; background: #c4f141; color: #0b0d12;
+      font: 600 13px system-ui, sans-serif; padding: 3px 10px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+    @keyframes sat-in { from { transform: scale(1.15); opacity: 0; } }
+    @keyframes sat-pulse { 50% { box-shadow: 0 0 0 10px rgba(196,241,65,0); } }`;
+  document.head.append(ringStyle);
+  let marks = [];
+  function drawMarks() {
+    document.querySelectorAll('.sat-mark').forEach((el) => el.remove());
+    marks.forEach((m) => {
+      let target;
+      try { target = document.querySelector(m.selector); } catch { return; }
+      if (!target) return;
+      const r = target.getBoundingClientRect(), pad = 6;
+      const ring = document.createElement('div');
+      ring.className = 'sat-mark';
+      Object.assign(ring.style, { left: r.left + scrollX - pad + 'px', top: r.top + scrollY - pad + 'px',
+                                  width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px' });
+      if (m.label) { const b = document.createElement('b'); b.textContent = m.label; ring.append(b); }
+      document.body.append(ring);
+    });
+  }
+  addEventListener('message', (e) => {
+    if (e.source !== parent || !e.data || e.data.showAndTell !== 'point') return;
+    marks = Array.isArray(e.data.marks) ? e.data.marks : [];
+    drawMarks();
+    const first = marks.length && (() => { try { return document.querySelector(marks[0].selector); } catch { return null; } })();
+    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  addEventListener('resize', drawMarks);
+
   // Enter sends, Shift+Enter adds a line, as in the recorder's chat.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('form[data-send]')) return;

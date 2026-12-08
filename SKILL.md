@@ -102,6 +102,19 @@ What to put there (the user is a software engineer and asked for these):
 - **Diagrams and flows**: inline SVG boxes and arrows, each box numbered or
   named so the user can say "box 3".
 
+**Point back.** To show what you mean, ring it on the stage:
+
+```bash
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[{"selector": ".grid > .c:nth-child(2)", "label": "this one"}]'
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[{"x": 30, "y": 55, "label": "the sidebar"}]'
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[]'    # clear
+```
+
+A `selector` ring works in Canvas pages that load `/kit.js`: the page scrolls to
+it and the recorder switches to Canvas. An `x`/`y` ring (percent of the
+preview) works anywhere, including over the user's screen or a live app. Say in
+your reply what you pointed at, and clear the rings when the topic moves on.
+
 **Make canvas pages clickable.** Add `<script src="/kit.js"></script>` and the
 user can answer without recording:
 

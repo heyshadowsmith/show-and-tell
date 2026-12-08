@@ -57,7 +57,7 @@ PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
 LOCK = threading.Lock()
-S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "claude_seen": 0.0, "next_id": 1}
+S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "points": {"version": 0, "marks": []}, "claude_seen": 0.0, "next_id": 1}
 CTX = {}
 WORK = queue.Queue()
 
@@ -297,6 +297,7 @@ def public_state():
     c = S["canvas"]
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
             "canvas": {"version": c["version"], "title": c["title"], "url": c.get("url")} if c else None,
+            "points": S["points"],
             "claudeListening": time.time() - S["claude_seen"] < 4}
 
 
@@ -554,6 +555,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 v = (S["canvas"] or {}).get("version", 0) + 1
                 S["canvas"] = canvas | {"title": title, "version": v}
             return self._send(200, {"ok": True, "version": v})
+        if path == "/api/point":
+            # Claude pointing back: marks to draw on the stage. Each is either {"selector", "label"}
+            # (an element in a Canvas page Claude wrote) or {"x", "y", "label"} (percent of the stage).
+            marks = json.loads(body or b"{}").get("marks") or []
+            if not isinstance(marks, list):
+                return self._send(400, {"error": "marks must be a list"})
+            clean = []
+            for m in marks[:12]:
+                if not isinstance(m, dict):
+                    continue
+                c = {"label": str(m.get("label") or "")[:120]}
+                if m.get("selector"):
+                    c["selector"] = str(m["selector"])[:300]
+                elif isinstance(m.get("x"), (int, float)) and isinstance(m.get("y"), (int, float)):
+                    c["x"], c["y"] = max(0, min(100, m["x"])), max(0, min(100, m["y"]))
+                else:
+                    continue
+                clean.append(c)
+            with LOCK:
+                S["points"] = {"version": S["points"]["version"] + 1, "marks": clean}
+            return self._send(200, {"ok": True, "marks": len(clean)})
         if path == "/api/status":
             with LOCK:
                 S["status"] = (json.loads(body or b"{}").get("text") or "").strip()[:200]
@@ -741,6 +763,7 @@ def main():
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
     ap.add_argument("--canvas", metavar="FILE|URL", help="show an HTML page, an image, or a URL (like a dev server) in the Canvas tab")
     ap.add_argument("--title", default="", help="with --canvas: a short title for it")
+    ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
     ap.add_argument("--end", action="store_true", help="end the conversation")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="args after -- go to process_video.py")
@@ -753,6 +776,16 @@ def main():
         return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply)
     if args.status is not None:
         return post("/api/status", args.status)
+    if args.point is not None:
+        session = live_session()
+        if not session:
+            sys.exit("No conversation is open.")
+        try:
+            marks = json.loads(args.point)
+        except ValueError as e:
+            sys.exit(f"--point needs JSON: {e}")
+        api(session, "/api/point", {"marks": marks})
+        return
     if args.canvas:
         session = live_session()
         if not session:
