@@ -139,7 +139,7 @@
   .alert b { color: var(--err); }
 
   /* ---------------- conversation */
-  aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; height: 100vh; }
+  aside { border-left: 1px solid var(--ui-border); background: var(--panel); display: grid; grid-template-rows: auto 1fr; min-height: 0; height: 100vh; }
   .chat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--ui-border); }
   .chat-head h2 { margin: 0; font-family: var(--ui-font-display); font-weight: 500; font-size: 19px; }
   .presence { display: flex; align-items: center; gap: 7px; color: var(--ui-muted-foreground); font-size: 12.5px; }
@@ -303,19 +303,10 @@
     <div class="welcome" id="welcome">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       <h3>Show, then tell</h3>
-      <p>Record a clip or type a message. Claude's replies show up here, so you can keep going without leaving the page.</p>
+      <p>Record a clip. Claude's replies show up here, so you can keep going without leaving the page.</p>
     </div>
     <div class="working" id="working"><span class="dots"><i></i><i></i><i></i></span><span id="workingText">Claude is working…</span></div>
   </div>
-  <form class="composer" id="composer">
-    <div class="compose-row">
-      <textarea id="text" rows="1" placeholder="Type a message, or !command to run it" aria-label="Message to Claude"></textarea>
-      <button class="icon-btn" id="btnSend" type="submit" disabled aria-label="Send message">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-      </button>
-    </div>
-    <div class="compose-hint"><span><kbd>Enter</kbd> to send, <kbd>Shift</kbd> <kbd>Enter</kbd> for a new line, start with <kbd>!</kbd> to run a command</span></div>
-  </form>
 </aside>
 
 <div class="ended" id="ended"><div><h2>Conversation ended</h2><p>The recordings were deleted. You can close this tab, or ask Claude Code for a new video conversation.</p></div></div>
@@ -825,26 +816,6 @@ function endUI() {
   $('ended').setAttribute('data-show', '');
 }
 
-async function sendText(e) {
-  e && e.preventDefault();
-  const t = $('text').value.trim();
-  if (!t || ended) return;
-  $('text').value = ''; autosize();
-  // "!command" runs it in a shell (like Claude Code's ! prefix); anything else goes to Claude.
-  const cmd = t.startsWith('!') ? t.slice(1).trim() : null;
-  const r = await (cmd
-    ? fetch('/api/run', { method: 'POST', headers: { 'X-Show-And-Tell': '1' }, body: JSON.stringify({ command: cmd }) })
-    : fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: t }) })).catch(() => null);
-  if (!r || !r.ok) { $('text').value = t; autosize(); alertMsg('Message not sent.', 'Could not reach Claude Code.'); }
-  $('thread').scrollTop = $('thread').scrollHeight;
-  poll();
-}
-function autosize() {
-  const ta = $('text');
-  ta.style.height = 'auto';
-  ta.style.height = Math.min(ta.scrollHeight, 160) + 'px';
-  $('btnSend').disabled = !ta.value.trim();
-}
 
 async function endConversation() {
   if (ended) return;
@@ -860,9 +831,6 @@ inner('btnStart').addEventListener('click', start);
 inner('btnStop').addEventListener('click', stop);
 inner('btnDiscard').addEventListener('click', discard);
 inner('btnChange').addEventListener('click', changeScreen);
-$('composer').addEventListener('submit', sendText);
-$('text').addEventListener('input', autosize);
-$('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) sendText(e); });
 document.addEventListener('keydown', (e) => {
   if (!e.altKey || e.code !== 'KeyR' || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
@@ -892,7 +860,7 @@ async function watchPage() {
       } else reloadPending = true;
     }
     if (reloadPending && !clip && !busy && !ended) {
-      sessionStorage.setItem('liveReload', JSON.stringify({ draft: $('text').value, shared: !!screenStream }));
+      sessionStorage.setItem('liveReload', JSON.stringify({ shared: !!screenStream }));
       location.reload();
       return;
     }
@@ -903,7 +871,6 @@ async function watchPage() {
   const saved = JSON.parse(sessionStorage.getItem('liveReload') || 'null');
   if (!saved) return;
   sessionStorage.removeItem('liveReload');
-  if (saved.draft) { $('text').value = saved.draft; autosize(); }
   setTimeout(() => toast(saved.shared ? 'Claude updated the page. Share your screen again' : 'Claude updated the page'), 300);
 })();
 watchPage();

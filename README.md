@@ -22,7 +22,7 @@ bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg + faster-whisper
 
 In Claude Code:
 
-- "show and tell" (or "record a video prompt") opens the recorder. Record a clip, click **Send to Claude**, and Claude replies in the same page. Type `!command` in the chat to run a command.
+- "show and tell" (or "record a video prompt") opens the recorder. Record a clip, click **Send to Claude**, and Claude replies in the same page. When a reply has a command block starting with `!`, click its play button to run it.
 - "use this video as a prompt: ~/Desktop/bug.mp4" processes an existing file.
 
 Or run the scripts directly:

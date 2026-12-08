@@ -47,7 +47,8 @@ also type in the chat. Then wait for the background command to finish.
 Don't poll it.
 
 - It prints one `prompt.md` path per line, oldest first (usually just one).
-- A message can also be a command the user ran by typing `!command` in the chat.
+- A message can also be a command the user ran with the play button on a `!` code
+  block in one of your replies.
   Its `prompt.md` has the command, exit code and output. It has already run, so
   don't run it again. Just reply briefly (for example, what the output means).
 - Exit code 2 means the conversation ended (the user closed the tab, or
@@ -120,13 +121,11 @@ user can answer without recording:
 
 - `<button data-pick="Option B: scribble">Pick this</button>`: one click sends
   that text to you.
-- `<form data-send="Feedback"><textarea></textarea><button>Send</button></form>`:
-  sends what they type.
 
 It arrives as a typed message starting `From the Canvas (<title>): …`. Act on it
-and show the next version on the Canvas. Give every set of options Pick buttons
-and a feedback box. `canvas_plan.py` already adds Start/Skip buttons and a
-feedback box. This only works for pages you write, not for `--canvas URL`.
+and show the next version on the Canvas. Give every set of options Pick buttons;
+don't add text boxes (the user talks instead). `canvas_plan.py` already adds
+Start/Skip buttons. This only works for pages you write, not for `--canvas URL`.
 Label options clearly (A, B, C…) so the user can refer to them in a clip. The
 canvas runs sandboxed, so it can't call the recorder's API. Keep the dark theme
 and give it a background, so it doesn't look like a blank page.
