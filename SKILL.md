@@ -77,7 +77,7 @@ user has to share again. Changes to `record.py` need a new session.
 
 To show the user something to look at and react to (design options, a mockup,
 a diagram, a chart), write it as an HTML page (or an image) and put it in the
-page's **Canvas** tab, next to their screen, instead of opening a new browser tab:
+page's **Canvas** (the main area of the recorder) instead of opening a new browser tab:
 
 ```bash
 python3 ~/.claude/skills/show-and-tell/scripts/record.py --canvas /path/to/options.html --title "Logo options"
@@ -112,7 +112,7 @@ python3 ~/.claude/skills/show-and-tell/scripts/record.py --point '[]'    # clear
 ```
 
 A `selector` ring works in Canvas pages that load `/kit.js`: the page scrolls to
-it and the recorder switches to Canvas. An `x`/`y` ring (percent of the
+it. An `x`/`y` ring (percent of the
 preview) works anywhere, including over the user's screen or a live app. Say in
 your reply what you pointed at, and clear the rings when the topic moves on.
 
