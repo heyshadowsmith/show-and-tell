@@ -323,20 +323,45 @@
   .canvas-mark .spk .spk2 { animation-delay: -1.2s; }
   @keyframes twinkle { 50% { transform: scale(.88); opacity: .8; } }
   /* Empty Canvas: an invitation, not a blank. */
-  .stage #canvasEmpty { gap: 14px; max-width: 620px; }
+  .stage #canvasEmpty { gap: 14px; max-width: 800px; }
   .stage #canvasEmpty .canvas-mark { width: 64px; height: 64px; }
   .cta { margin: 6px 0 0; font: 500 40px/1.05 var(--ui-font-display); color: var(--ui-foreground); letter-spacing: .01em; }
   .cta-sub { margin: 0; font-size: 15.5px; line-height: 1.55; color: var(--ui-muted-foreground); max-width: 52ch; }
   .cta-sub b { color: var(--ui-foreground); font-weight: 600; }
-  .tries { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; }
-  .tries-label { width: 100%; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8f96a3; }
+  /* A cloud of starter requests filling the space below; each one sends itself to Claude. */
+  .tries { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: 18px; max-width: 760px; }
+  .tries button { animation: fade-up .45s var(--ease-out) both; }
+  .tries button:nth-child(3n+1) { font-size: 14.5px; } .tries button:nth-child(4n+2) { opacity: .85; }
+  .tries button:nth-child(1) { animation-delay: 0.235s; }
+  .tries button:nth-child(2) { animation-delay: 0.270s; }
+  .tries button:nth-child(3) { animation-delay: 0.305s; }
+  .tries button:nth-child(4) { animation-delay: 0.340s; }
+  .tries button:nth-child(5) { animation-delay: 0.375s; }
+  .tries button:nth-child(6) { animation-delay: 0.410s; }
+  .tries button:nth-child(7) { animation-delay: 0.445s; }
+  .tries button:nth-child(8) { animation-delay: 0.480s; }
+  .tries button:nth-child(9) { animation-delay: 0.515s; }
+  .tries button:nth-child(10) { animation-delay: 0.550s; }
+  .tries button:nth-child(11) { animation-delay: 0.585s; }
+  .tries button:nth-child(12) { animation-delay: 0.620s; }
+  .tries button:nth-child(13) { animation-delay: 0.655s; }
+  .tries button:nth-child(14) { animation-delay: 0.690s; }
+
   .tries button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--ui-border); background: var(--panel-2); color: var(--ui-foreground);
                   font: 500 13.5px var(--ui-font-sans); cursor: pointer; transition: border-color .18s, color .18s, background-color .18s; }
   .tries button:hover { border-color: var(--ui-primary); color: var(--ui-primary); }
   .stage #canvasEmpty > * { animation: fade-up .5s var(--ease-out) both; }
   .stage #canvasEmpty > :nth-child(2) { animation-delay: .06s; } .stage #canvasEmpty > :nth-child(3) { animation-delay: .12s; }
   .stage #canvasEmpty > :nth-child(4) { animation-delay: .18s; }
-  /* Empty chat: three steps to the first message. */
+  /* Empty chat: three steps to the first message, then the tools you have while recording. */
+  .how-sub { margin: 14px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8f96a3; }
+  .tools-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: min(100%, 280px); text-align: left; }
+  .tools-grid li { display: flex; gap: 12px; align-items: center; padding: 9px 12px; border-radius: 12px; border: 1px dashed var(--ui-border);
+                   animation: fade-up .45s var(--ease-out) both; }
+  .tools-grid li:nth-child(1) { animation-delay: .26s; } .tools-grid li:nth-child(2) { animation-delay: .32s; } .tools-grid li:nth-child(3) { animation-delay: .38s; }
+  .tools-grid svg { width: 18px; height: 18px; color: var(--ui-primary); flex: none; }
+  .tools-grid div { display: grid; gap: 1px; font-size: 13.5px; } .tools-grid b { color: var(--ui-foreground); font-weight: 600; }
+  .tools-grid small { color: var(--ui-muted-foreground); font-size: 12.5px; }
   .how { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 10px; text-align: left; width: min(100%, 280px); }
   .how li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--ui-border); }
   .how li > span { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 12.5px var(--ui-font-sans);
@@ -367,13 +392,23 @@
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
     <div class="empty canvas-empty" id="canvasEmpty">
       <svg class="canvas-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><g class="spk" transform="translate(3.4 4.6) scale(.95)"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path class="spk2" d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></g></svg>
-      <h2 class="cta">Show me something.</h2>
-      <p class="cta-sub">Press <kbd>⌥</kbd><kbd>R</kbd> or <b>Record a clip</b>, point at anything on your screen, and say what you want. What Claude makes for you lands right here.</p>
+      <h2 class="cta">What should Claude show you?</h2>
+      <p class="cta-sub">Record a clip with <kbd>⌥</kbd><kbd>R</kbd>, point at anything and say what you want, or pick one below. Whatever Claude makes for you lands right here.</p>
       <div class="tries" aria-label="Try one">
-        <span class="tries-label">Or try one</span>
         <button type="button" data-try="Show me three directions for a landing page hero, side by side, so I can pick one.">Three hero designs to pick from</button>
         <button type="button" data-try="Make a plan for adding dark mode to my app, as cards I can start or skip.">A plan I can start or skip</button>
         <button type="button" data-try="Build a tiny pomodoro timer and run it here so I can play with it.">A tiny app, running live</button>
+        <button type="button" data-try="Wireframe a settings page with a few layout options I can pick from.">Wireframe a settings page</button>
+        <button type="button" data-try="Draw a diagram of how my current project fits together, with numbered boxes I can point at.">Diagram how my app fits together</button>
+        <button type="button" data-try="Give me five headline options for my homepage, side by side, with Pick buttons.">Five headlines for my homepage</button>
+        <button type="button" data-try="Make a few color palettes that go with my logo and show them on swatches I can pick from.">A color palette from my logo</button>
+        <button type="button" data-try="Show me the code behind what I point at next, highlighted, and explain it.">Explain this code, highlighted</button>
+        <button type="button" data-try="I&#x27;m going to show you a bug on my screen. Find it and show me where it comes from.">Find the bug on my screen</button>
+        <button type="button" data-try="Show me three ways to make a primary button feel more clickable, as options.">Make this button feel clickable</button>
+        <button type="button" data-try="Design a three-tier pricing table and show me two variations to pick from.">A pricing table, three tiers</button>
+        <button type="button" data-try="Load my app on the Canvas and record a short demo of its main flow for me.">Demo my app for me</button>
+        <button type="button" data-try="Put two layouts for my dashboard side by side so I can compare and pick.">Compare two layouts</button>
+        <button type="button" data-try="I&#x27;ll draw a rough layout on screen. Turn it into a real page on the Canvas.">Turn my sketch into a page</button>
       </div>
     </div>
     <div class="toast" id="toast" role="status"></div>
@@ -402,6 +437,12 @@
         <li><span>2</span><div><b>Point</b> and talk<small>"make <i>this</i> bigger"</small></div></li>
         <li><span>3</span><div><b>Send</b>, and Claude replies<small>and shows you on the Canvas</small></div></li>
       </ol>
+      <p class="how-sub">While you record</p>
+      <ul class="tools-grid">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 7 17 2.5-7.5L21 11z"/></svg><div><b>Point and ask</b><small>Click or hold still and say "this"</small></div></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><div><b>Draw on screen</b><small><kbd>⌥</kbd><kbd>D</kbd> to circle or underline</small></div></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg><div><b>Send from anywhere</b><small><kbd>⌥</kbd><kbd>R</kbd> in any app</small></div></li>
+      </ul>
     </div>
     <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Claude is working…</span></div>
   </div>
