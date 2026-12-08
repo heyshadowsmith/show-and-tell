@@ -579,20 +579,17 @@ if CommandLine.arguments.contains("--status") {
     }
     app.run()
 }
-// overlay --track: no windows, no hotkeys. Just report clicks and where the pointer rests, for
-// the demo take's follow camera. Quits when stdin closes.
+// overlay --track: no windows, no hotkeys. Report clicks and typing (never which keys: only that
+// you typed, placed where you last clicked) for the demo take's follow camera. Quits when stdin closes.
 if CommandLine.arguments.contains("--track") {
+    var lastClick = NSEvent.mouseLocation, lastKey = 0.0
     NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
-        emit(["type": "click"].merging(locate(NSEvent.mouseLocation)) { a, _ in a })
+        lastClick = NSEvent.mouseLocation
+        emit(["type": "click"].merging(locate(lastClick)) { a, _ in a })
     }
-    var last = NSEvent.mouseLocation, stillSince = Date(), dwellDone = true
-    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-        let p = NSEvent.mouseLocation
-        if hypot(p.x - last.x, p.y - last.y) > 6 { last = p; stillSince = Date(); dwellDone = false }
-        else if !dwellDone && Date().timeIntervalSince(stillSince) > 0.9 {
-            dwellDone = true
-            emit(["type": "dwell"].merging(locate(p)) { a, _ in a })
-        }
+    NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { _ in  // needs Input Monitoring; silent without
+        let now = Date().timeIntervalSince1970
+        if now - lastKey > 0.4 { lastKey = now; emit(["type": "key"].merging(locate(lastClick)) { a, _ in a }) }
     }
     DispatchQueue.global().async {
         while readLine() != nil {}

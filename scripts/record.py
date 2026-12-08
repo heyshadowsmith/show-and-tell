@@ -179,7 +179,7 @@ def build_overlay():
 
 
 def start_tracker(t):
-    """overlay --track for a demo take: clicks and pointer rests into the take's events.jsonl."""
+    """overlay --track for a demo take: clicks and typing into the take's events.jsonl."""
     if not os.path.exists(OVERLAY_BIN):
         return
     try:
@@ -589,7 +589,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 d = os.path.join(CTX["dir"], tid)
                 os.makedirs(d, exist_ok=True)
                 TAKES[tid] = {"dir": d, "created": time.time(), "ready": False, "t0": time.time()}
-            start_tracker(TAKES[tid])  # clicks and pointer rests, for the follow camera
+            start_tracker(TAKES[tid])  # clicks and typing, for the follow camera
             return self._send(200, {"id": tid})
         if path == "/api/take/chunk":
             q = parse_qs(url.query)
@@ -610,7 +610,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 compose(t["dir"])
             except Exception as e:
                 return self._send(500, {"error": str(e)})
-            # The follow camera: zoom toward each click and pointer rest, then ease back out.
+            # The follow camera: zoom toward each click and typing burst, then ease back out.
             # The untouched take is kept next to it as original.mp4.
             rec = os.path.join(t["dir"], "recording.mp4")
             try:

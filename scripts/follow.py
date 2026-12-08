@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The follow camera for demo takes: zoom in smoothly on where you clicked or rested the pointer,
-hold, and ease back out to the full screen.
+"""The follow camera for demo takes: zoom in smoothly where you click or type, hold while you keep
+going, and ease back out to the full screen. Pointer rests don't count: only real actions.
 
   follow.py VIDEO EVENTS.jsonl T0 OUT.mp4 [--zoom 1.6]
 
-EVENTS.jsonl is the overlay's --track output (click / dwell with x, y as fractions of the screen and
+EVENTS.jsonl is the overlay's --track output (click / key with x, y as fractions of the screen and
 t as epoch seconds); T0 is the epoch time the video started. Nearby events are merged into one
 "shot", so the camera doesn't bounce. With no events, the video is copied unchanged.
 """
@@ -22,7 +22,7 @@ def shots(events, t0, duration):
     out = []
     for ev in sorted(events, key=lambda e: e["t"]):
         t = ev["t"] - t0
-        if not (0 <= t <= duration) or "x" not in ev:
+        if ev.get("type") not in ("click", "key") or not (0 <= t <= duration) or "x" not in ev:
             continue
         start = max(0.0, t - 0.15)
         end = min(duration, t + EASE_IN + HOLD + EASE_OUT)
