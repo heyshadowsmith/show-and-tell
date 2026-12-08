@@ -84,12 +84,12 @@
   // and we draw a pulsing lime ring around each element, scrolling the first into view.
   const ringStyle = document.createElement('style');
   ringStyle.textContent = `
-    .sat-mark { position: absolute; pointer-events: none; z-index: 2147483647; border: 3px solid #c4f141; border-radius: 14px;
-      box-shadow: 0 0 0 4px rgba(196,241,65,.25); animation: sat-in .35s ease-out, sat-pulse 1.6s ease-in-out .35s infinite; }
+    .sat-mark { position: absolute; pointer-events: none; z-index: 2147483647; border: 2.5px dashed #c4f141; border-radius: 20px;
+      background: rgba(196,241,65,.05); animation: sat-in .35s ease-out, sat-pulse 1.6s ease-in-out .35s infinite; }
     .sat-mark b { position: absolute; left: -3px; bottom: calc(100% + 8px); white-space: nowrap; background: #c4f141; color: #0b0d12;
       font: 600 13px system-ui, sans-serif; padding: 3px 10px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
     @keyframes sat-in { from { transform: scale(1.15); opacity: 0; } }
-    @keyframes sat-pulse { 50% { box-shadow: 0 0 0 10px rgba(196,241,65,0); } }`;
+    @keyframes sat-pulse { 50% { border-color: rgba(196,241,65,.45); } }`;
   document.head.append(ringStyle);
   let marks = [];
   function drawMarks() {
@@ -98,7 +98,7 @@
       let target;
       try { target = document.querySelector(m.selector); } catch { return; }
       if (!target) return;
-      const r = target.getBoundingClientRect(), pad = 6;
+      const r = target.getBoundingClientRect(), pad = 12;  // clear of the element's own border
       const ring = document.createElement('div');
       ring.className = 'sat-mark';
       Object.assign(ring.style, { left: r.left + scrollX - pad + 'px', top: r.top + scrollY - pad + 'px',

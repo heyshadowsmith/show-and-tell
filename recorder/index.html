@@ -77,9 +77,9 @@
   .stage[data-view="canvas"] iframe#canvas:not([src]) ~ #canvasEmpty { display: grid; }
   /* Claude pointing back: rings drawn over the stage (x/y marks). Canvas elements get theirs from kit.js. */
   .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
-  .mark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
+  .pmark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
           box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-in .35s ease-out, ring-pulse 1.6s ease-in-out .35s infinite; }
-  .mark b { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; white-space: nowrap; background: var(--ui-primary);
+  .pmark b { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; white-space: nowrap; background: var(--ui-primary);
             color: var(--ui-primary-foreground); font: 600 13px var(--ui-font-sans); padding: 3px 10px; border-radius: 999px; }
   @keyframes ring-in { from { scale: 1.8; opacity: 0; } }
   @keyframes ring-pulse { 50% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--ui-primary) 0%, transparent); } }
@@ -751,7 +751,7 @@ function renderPoints(p) {
   sendCanvasMarks();
   $('marks').replaceChildren(...p.marks.filter((m) => m.x != null).map((m) => {
     const d = document.createElement('div');
-    d.className = 'mark'; d.style.left = m.x + '%'; d.style.top = m.y + '%';
+    d.className = 'pmark'; d.style.left = m.x + '%'; d.style.top = m.y + '%';
     if (m.label) { const b = document.createElement('b'); b.textContent = m.label; d.append(b); }
     return d;
   }));
