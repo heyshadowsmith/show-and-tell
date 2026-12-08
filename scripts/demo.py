@@ -51,11 +51,15 @@ PUPPET_JS = r"""(() => {
   cap.id = 'sat-cap';
   document.body.append(c, cap);
   window.__satPuppet = {
-    move(x, y) {
-      c.style.transform = `translate(${x}px, ${y}px)`;
-      cap.style.transform = `translate(${Math.min(x + 22, innerWidth - 360)}px, ${y + 30 > innerHeight - 60 ? y - 56 : y + 30}px)`;
+    x: innerWidth / 2, y: innerHeight / 2,
+    place() {  // keep the caption beside the cursor and fully inside the page
+      const w = cap.offsetWidth, h = cap.offsetHeight;
+      const left = Math.max(12, Math.min(this.x + 22, innerWidth - w - 12));
+      const top = this.y + 30 + h > innerHeight - 12 ? this.y - h - 18 : this.y + 30;
+      cap.style.transform = `translate(${left}px, ${Math.max(12, top)}px)`;
     },
-    say(text) { cap.textContent = text || ''; cap.style.opacity = text ? 1 : 0; },
+    move(x, y) { this.x = x; this.y = y; c.style.transform = `translate(${x}px, ${y}px)`; this.place(); },
+    say(text) { cap.textContent = text || ''; cap.style.opacity = text ? 1 : 0; this.place(); },
     ripple(x, y) { const r = document.createElement('div'); r.className = 'sat-ripple'; r.style.left = x + 'px'; r.style.top = y + 'px';
                    document.body.append(r); setTimeout(() => r.remove(), 700); },
     rect(sel) { const el = document.querySelector(sel); if (!el) return null; el.scrollIntoView({ block: 'nearest' });
@@ -72,6 +76,7 @@ class Session:
     def __init__(self, url):
         self.ws = cdp.WS(url, timeout=10)
         self.replies, self.lock, self.next_id = {}, threading.Lock(), 0
+        self.send_lock = threading.Lock()  # frames from two threads must not interleave on the socket
         self.events = queue.Queue()
         self.alive = True
         threading.Thread(target=self._read, daemon=True).start()
@@ -92,7 +97,7 @@ class Session:
         with self.lock:
             self.next_id += 1
             mid = self.next_id
-        self.ws.send(json.dumps({"id": mid, "method": method, "params": params}))
+        self.send(json.dumps({"id": mid, "method": method, "params": params}))
         end = time.time() + timeout
         while time.time() < end:
             with self.lock:
@@ -103,6 +108,10 @@ class Session:
                     return msg.get("result", {})
             time.sleep(0.01)
         raise TimeoutError(method)
+
+    def send(self, text):
+        with self.send_lock:
+            self.ws.send(text)
 
     def close(self):
         self.alive = False
@@ -151,7 +160,7 @@ def run(origin, steps, out_mp4):
                         f.write(base64.b64decode(p["data"]))
                     frames.append((p["metadata"]["timestamp"], path))
                     try:
-                        s.ws.send(json.dumps({"id": 10**9 + len(frames), "method": "Page.screencastFrameAck",
+                        s.send(json.dumps({"id": 10**9 + len(frames), "method": "Page.screencastFrameAck",
                                               "params": {"sessionId": p["sessionId"]}}))
                     except OSError:
                         pass
@@ -188,8 +197,12 @@ def run(origin, steps, out_mp4):
             if step.get("key"):
                 k = step["key"]
                 code = {"Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8}.get(k, 0)
-                for t in ("keyDown", "keyUp"):
-                    s.call("Input.dispatchKeyEvent", type=t, key=k, code=k, windowsVirtualKeyCode=code)
+                text = {"Enter": "\r", "Tab": "\t"}.get(k)
+                down = dict(type="keyDown", key=k, code=k, windowsVirtualKeyCode=code)
+                if text:  # a real keypress (Enter submits forms only with its text)
+                    down.update(text=text, unmodifiedText=text)
+                s.call("Input.dispatchKeyEvent", **down)
+                s.call("Input.dispatchKeyEvent", type="keyUp", key=k, code=k, windowsVirtualKeyCode=code)
                 time.sleep(0.5)
             time.sleep(step.get("wait", 0) / 1000 + (1.4 if step.get("say") and not target else 0.6))
         js("__satPuppet.say('')")

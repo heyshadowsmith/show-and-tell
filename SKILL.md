@@ -110,6 +110,22 @@ What to put there (the user is a software engineer and asked for these):
 - **Diagrams and flows**: inline SVG boxes and arrows, each box numbered or
   named so the user can say "box 3".
 
+**Show them back.** To demonstrate something in the app on the Canvas (how a
+feature works, where a bug happens, what you changed), drive it yourself and send
+the recording:
+
+```bash
+python3 ~/.claude/skills/show-and-tell/scripts/record.py --demo steps.json
+```
+
+`steps.json` is `{"steps": [...], "reply": "markdown"}`, with steps like
+`{"click": "#add", "say": "1 · Click Add"}`, `{"type": "Milk", "into": "#text"}`,
+`{"key": "Enter"}`, `{"hover": "…"}`, `{"wait": 800}`, `{"say": "…"}`. A lime cursor
+glides to each target, real input does the clicking and typing, captions show
+`say`, and the Canvas is recorded into a clip that's posted as your reply. Keep
+it short (5–8 steps), number the captions, and use exact selectors (the element
+paths from `events.jsonl` work).
+
 **Point back.** To show what you mean, ring it on the stage:
 
 ```bash
