@@ -49,6 +49,8 @@ SESSION_PATH = os.path.join(HOME_DIR, "session.json")
 SETTING_KEYS = ("mic", "sys")  # the page's Microphone and Computer audio switches
 OVERLAY_SRC = os.path.join(HERE, "overlay.swift")
 OVERLAY_BIN = os.path.join(HOME_DIR, "bin", "overlay")
+PORT = 47615
+CHROME = "/Applications/Google Chrome.app"
 PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been seen for this long
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
@@ -536,7 +538,10 @@ def serve(args, extra):
     out_dir = os.path.join(args.out_root, stamp)
     os.makedirs(out_dir, exist_ok=True)
     CTX.update(dir=out_dir, extra=extra)
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    try:  # a fixed port keeps the same origin, so Chrome remembers the mic permission
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     CTX["server"] = server
     port = server.server_address[1]
@@ -620,8 +625,21 @@ end tell
 
 
 def open_page(url):
-    """Open the recorder in its own full-screen Chrome window (macOS), else the default browser."""
-    if sys.platform == "darwin" and os.path.isdir("/Applications/Google Chrome.app"):
+    """Open the recorder ready to record: a Chrome app window with its own profile, launched
+    with flags that pick the entire screen and allow the mic without asking. Falls back to a
+    normal Chrome window, then to the default browser."""
+    if sys.platform == "darwin" and os.path.isdir(CHROME):
+        r = subprocess.run(["open", "-na", CHROME, "--args",
+                            f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}",
+                            f"--app={url}?auto=1",
+                            "--auto-select-desktop-capture-source=Entire screen",
+                            "--use-fake-ui-for-media-stream",
+                            "--no-first-run", "--no-default-browser-check", "--start-fullscreen"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            return
+        log("Couldn't open the recorder app window; using a normal Chrome window. " + r.stderr.strip())
+    if sys.platform == "darwin" and os.path.isdir(CHROME):
         r = subprocess.run(["osascript", "-e", OPEN_CHROME_WINDOW, url], capture_output=True, text=True)
         if r.returncode == 0:
             r = subprocess.run(["osascript", "-e", MAKE_FULLSCREEN], capture_output=True, text=True)

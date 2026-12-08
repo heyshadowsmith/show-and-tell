@@ -365,7 +365,7 @@ function saveSettings() {
 
 // ---------------------------------------------------------------- recording
 
-async function setup() {
+async function setup(auto) {
   saveSettings();
   alertMsg('');
   try {
@@ -374,7 +374,7 @@ async function setup() {
       selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include',
     });
   } catch (e) {
-    alertMsg('Screen sharing was not started.', e.message);
+    if (auto !== true) alertMsg('Screen sharing was not started.', e.message);
     return;
   }
   if ($('optMic').checked) {
@@ -755,7 +755,9 @@ async function endConversation() {
 }
 
 $('optsNote').dataset.text = $('optsNote').innerHTML;
-loadSettings();
+// Opened by record.py as its own Chrome app window (?auto=1): that window picks the screen and
+// allows the mic on its own, so start sharing right away. If Chrome still wants a click, the button stays.
+loadSettings().then(() => { if (new URLSearchParams(location.search).has('auto')) setup(true); });
 inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
 inner('btnStop').addEventListener('click', stop);
