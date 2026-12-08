@@ -35,9 +35,11 @@ PUPPET_JS = r"""(() => {
   st.textContent = `
     #sat-cursor { position: fixed; left: 0; top: 0; z-index: 2147483647; pointer-events: none; width: 26px; height: 26px;
       transition: transform .7s cubic-bezier(.3,.1,.2,1); filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)); }
-    #sat-cap { position: fixed; z-index: 2147483647; pointer-events: none; max-width: 340px; background: #0b0d12; color: #fff;
-      border: 1.5px solid #c4f141; border-radius: 12px; padding: 8px 12px; font: 600 14px system-ui, sans-serif;
-      box-shadow: 0 8px 24px rgba(0,0,0,.45); opacity: 0; transition: opacity .25s, transform .7s cubic-bezier(.3,.1,.2,1); }
+    #sat-cap { position: absolute; left: 24px; top: 24px; width: max-content; max-width: 300px; background: #0b0d12; color: #fff;
+      border: 1.5px solid #c4f141; border-radius: 12px; padding: 7px 12px; font: 600 14px system-ui, sans-serif;
+      box-shadow: 0 8px 24px rgba(0,0,0,.45); opacity: 0; transition: opacity .25s; }
+    #sat-cursor.flip #sat-cap { left: auto; right: 6px; }      /* near the right edge: caption on the left of the pointer */
+    #sat-cursor.up #sat-cap { top: auto; bottom: 6px; }        /* near the bottom: caption above */
     #sat-cap b { color: #c4f141; }
     .sat-ripple { position: fixed; z-index: 2147483646; pointer-events: none; width: 16px; height: 16px; margin: -8px 0 0 -8px;
       border: 3px solid #c4f141; border-radius: 50%; animation: sat-rip .6s ease-out forwards; }
@@ -49,14 +51,13 @@ PUPPET_JS = r"""(() => {
   c.style.transform = `translate(${innerWidth / 2}px, ${innerHeight / 2}px)`;
   const cap = document.createElement('div');
   cap.id = 'sat-cap';
-  document.body.append(c, cap);
+  c.append(cap);
+  document.body.append(c);
   window.__satPuppet = {
     x: innerWidth / 2, y: innerHeight / 2,
-    place() {  // keep the caption beside the cursor and fully inside the page
-      const w = cap.offsetWidth, h = cap.offsetHeight;
-      const left = Math.max(12, Math.min(this.x + 22, innerWidth - w - 12));
-      const top = this.y + 30 + h > innerHeight - 12 ? this.y - h - 18 : this.y + 30;
-      cap.style.transform = `translate(${left}px, ${Math.max(12, top)}px)`;
+    place() {  // the caption rides with the cursor; flip it so it never leaves the page
+      c.classList.toggle('flip', this.x + 24 + cap.offsetWidth > innerWidth - 12);
+      c.classList.toggle('up', this.y + 24 + cap.offsetHeight > innerHeight - 12);
     },
     move(x, y) { this.x = x; this.y = y; c.style.transform = `translate(${x}px, ${y}px)`; this.place(); },
     say(text) { cap.textContent = text || ''; cap.style.opacity = text ? 1 : 0; this.place(); },
@@ -169,6 +170,13 @@ def run(origin, steps, out_mp4):
         s.call("Page.startScreencast", format="jpeg", quality=82, everyNthFrame=1)
         time.sleep(0.6)
 
+        def zoom(on, x=0, y=0):
+            # Scale the Canvas iframe around the target; the target stays put, so input coordinates still hold.
+            expr = ("(() => { const f = document.getElementById('canvas');"
+                    " f.style.transition = 'transform .6s cubic-bezier(.3,.1,.2,1)';"
+                    f" f.style.transformOrigin = '{x}px {y}px'; f.style.transform = '{'scale(1.75)' if on else 'none'}'; }})()")
+            s.call("Runtime.evaluate", expression=expr)
+
         cx, cy = fw / 2, fh / 2
         for step in steps:
             if step.get("say") is not None:
@@ -184,6 +192,10 @@ def run(origin, steps, out_mp4):
                 js(f"__satPuppet.move({cx}, {cy})")
                 time.sleep(0.85)
                 s.call("Input.dispatchMouseEvent", type="mouseMoved", x=fx + cx, y=fy + cy)
+            zoomed = bool((step.get("click") or step.get("into")) and step.get("zoom", True))
+            if zoomed:
+                zoom(True, cx, cy)
+                time.sleep(0.7)
             if step.get("click") or step.get("into"):
                 for t in ("mousePressed", "mouseReleased"):
                     s.call("Input.dispatchMouseEvent", type=t, x=fx + cx, y=fy + cy, button="left", clickCount=1)
@@ -204,6 +216,10 @@ def run(origin, steps, out_mp4):
                 s.call("Input.dispatchKeyEvent", **down)
                 s.call("Input.dispatchKeyEvent", type="keyUp", key=k, code=k, windowsVirtualKeyCode=code)
                 time.sleep(0.5)
+            if zoomed:
+                time.sleep(0.5)
+                zoom(False, cx, cy)
+                time.sleep(0.6)
             time.sleep(step.get("wait", 0) / 1000 + (1.4 if step.get("say") and not target else 0.6))
         js("__satPuppet.say('')")
         time.sleep(0.8)
