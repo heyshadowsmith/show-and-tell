@@ -43,7 +43,8 @@ reopen the tab only if it was closed). Tell the user once, in one or two lines:
 share a screen, click **Record a clip** (or ⌥R), talk, click **Send to Claude**.
 While a clip records, a small native overlay marks clicks and pointing, ⌥D
 draws on the screen in any app, and ⌥R sends the clip from any app. They can
-also type in the chat. Then wait for the background command to finish.
+also type in the chat. A **Hands-free** toggle (after Record, in the bottom bar) records all the time and
+sends a clip by itself when they pause after speaking, so expect many short clips. Then wait for the background command to finish.
 Don't poll it.
 
 - It prints one `prompt.md` path per line, oldest first (usually just one).

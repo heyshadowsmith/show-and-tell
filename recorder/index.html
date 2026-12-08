@@ -145,8 +145,12 @@
   .controls.dock ui-button:has(> [hidden]) { display: none; }
   .controls.dock [data-slot="button"] { width: 100%; justify-content: center; height: 2.9rem; }
   /* Camera toggle: a square icon button that turns lime when your webcam is on. */
-  .controls.dock #btnCam [data-slot="button"], .controls.dock #btnTake [data-slot="button"] { padding: 0; width: 2.9rem; min-width: 2.9rem; flex: 0 0 2.9rem; }  /* squares, never squeezed */
-  #btnCam svg, #btnTake svg { width: 20px; height: 20px; }
+  .controls.dock #btnChange [data-slot="button"], .controls.dock #btnCam [data-slot="button"], .controls.dock #btnTake [data-slot="button"], .controls.dock #btnHands [data-slot="button"] { padding: 0; width: 2.9rem; min-width: 2.9rem; flex: 0 0 2.9rem; }  /* squares, never squeezed */
+  #btnChange svg, #btnCam svg, #btnTake svg, #btnHands svg { width: 20px; height: 20px; }
+  /* Hands-free: lime when on; its spark swells while it hears you. */
+  #btnHands button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
+  #btnHands .hf-wave { transform-origin: 12px 12px; transition: transform .12s, opacity .12s; opacity: .55; }
+  #btnHands button[data-hearing] .hf-wave { transform: scale(1.18); opacity: 1; }
   #btnCam button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   #btnTake button[aria-pressed="true"] { color: var(--rec); box-shadow: inset 0 0 0 1.5px var(--rec); }
   /* While a demo take runs: a red pill with its timer, in the top bar's empty right side. */
@@ -509,7 +513,9 @@
     <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Claude is working…</span></div>
   </div>
   <div class="controls dock">
-      <ui-button id="btnChange"><button data-variant="ghost" hidden>Change screen</button></ui-button>
+      <ui-button id="btnChange"><button data-variant="ghost" hidden title="Change screen: share a different screen or window" aria-label="Change screen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9 9.5h6l-2-2M15 11.5H9l2 2"/></svg>
+        </button></ui-button>
       <ui-button id="btnDiscard"><button data-variant="ghost" hidden>Discard</button></ui-button>
       <ui-button id="btnSetup"><button data-variant="solid">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
@@ -519,6 +525,9 @@
         </button></ui-button>
       <ui-button id="btnTake"><button data-variant="ghost" hidden aria-pressed="false" title="Demo: one long recording that keeps going while you send clips" aria-label="Record a demo">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/></svg>
+        </button></ui-button>
+      <ui-button id="btnHands"><button data-variant="ghost" hidden aria-pressed="false" title="Hands-free (autopilot): clips start by themselves and send when you pause" aria-label="Hands-free">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/><path class="hf-wave" d="M12 8.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="currentColor"/></svg>
         </button></ui-button>
       <ui-button id="btnStart"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
@@ -558,6 +567,7 @@ function setStep(n) {
   inner('btnDiscard').hidden = n !== 3;
   inner('btnCam').hidden = n !== 2;
   inner('btnTake').hidden = n !== 2;
+  inner('btnHands').hidden = n !== 2;
   document.body.toggleAttribute('data-rec', n === 3);
   setTimeout(() => recFavicon(n === 3));  // after the script has finished loading (favicon setup lives further down)
 }
@@ -679,7 +689,7 @@ function makeRecorder(c, kind, stream, mime) {
   c.recorders.push(rec);
 }
 
-async function start() {
+async function start(quiet) {
   if (busy || clip || !screenStream || ended) return;
   busy = true;
   alertMsg('');
@@ -695,7 +705,7 @@ async function start() {
   c.recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
   startedAt = Date.now();
   c.t0 = startedAt / 1000; // lines up the overlay's clicks and drawings with the video
-  if (overlay) toast('Recording. ⌥D draws on screen, ⌥R sends');
+  if (overlay && !quiet) toast('Recording. ⌥D draws on screen, ⌥R sends');
   // The overlay frames the whole screen in red; without it, frame this window instead.
   document.body.toggleAttribute('data-rec-window', !overlay);
   $('timer').textContent = '00:00';
@@ -810,7 +820,7 @@ async function stop() {
   poll();
 }
 
-async function discard() {
+async function discard(quiet) {
   if (!clip || busy) return;
   busy = true;
   const c = await endClip();
@@ -818,9 +828,59 @@ async function discard() {
   await fetch(`/api/discard?id=${c.id}`, { method: 'POST' }).catch(() => {});
   busy = false;
   setStep(screenStream ? 2 : 1);
-  toast('Clip discarded');
+  if (!quiet) toast('Clip discarded');
+  // In hands-free mode a clip is always recording, so the toggle is hidden: Discard is the way out.
+  if (!quiet && handsFree) setHandsFree(false);
   poll();
 }
+
+// Hands-free: with the toggle on, a clip is always recording. It is sent by itself once you've
+// spoken and then paused for a moment, and the next one starts straight away. Clips with no
+// speech are quietly thrown away and restarted, so pointing around in silence costs nothing.
+const HF_PAUSE = 1500, HF_MIN_SPEECH = 400, HF_IDLE = 30000;
+let handsFree = false, hfCtx = null, hfAnalyser = null, hfData = null, hfTimer = null, hfFloor = 0.01, hfSpeech = 0, hfLastVoice = 0, hfClip = null;
+const hfBtn = inner('btnHands');
+function setHandsFree(on) {
+  if (on && !micStream && screenStream) { toast('Hands-free needs the microphone'); on = false; }
+  handsFree = on;
+  hfBtn.setAttribute('aria-pressed', String(on));
+  localStorage.setItem('st-hands-free', on ? '1' : '');
+  clearInterval(hfTimer); hfTimer = null; hfBtn.removeAttribute('data-hearing');
+  if (!on) {  // turning it off: send what you said, or drop a clip that's only silence
+    if (clip && hfClip === clip) hfSpeech >= HF_MIN_SPEECH ? stop() : discard(true);
+    return;
+  }
+  toast(screenStream ? 'Hands-free on: just talk. A pause sends it' : 'Hands-free is on. Share a screen to start');
+  hfTimer = setInterval(hfTick, 100);
+}
+function hfListen() {
+  if (hfAnalyser && hfAnalyser.stream === micStream) return true;
+  if (!micStream) return false;
+  hfCtx = hfCtx || new AudioContext();
+  hfCtx.resume();
+  hfAnalyser = hfCtx.createAnalyser(); hfAnalyser.fftSize = 1024; hfAnalyser.stream = micStream;
+  hfCtx.createMediaStreamSource(micStream).connect(hfAnalyser);
+  hfData = new Float32Array(hfAnalyser.fftSize);
+  return true;
+}
+function hfTick() {
+  if (!handsFree || ended) return;
+  if (!screenStream || !hfListen()) return;
+  if (!clip) { if (!busy && !take) { hfSpeech = 0; hfLastVoice = 0; start(true); } return; }
+  if (hfClip !== clip) { hfClip = clip; hfSpeech = 0; hfLastVoice = 0; }
+  hfAnalyser.getFloatTimeDomainData(hfData);
+  let sum = 0; for (const v of hfData) sum += v * v;
+  const rms = Math.sqrt(sum / hfData.length), now = Date.now();
+  const voice = rms > Math.max(0.015, hfFloor * 3);
+  // The noise floor follows the room slowly, and only while you're quiet.
+  if (!voice) hfFloor = hfFloor * 0.97 + rms * 0.03;
+  hfBtn.toggleAttribute('data-hearing', voice);
+  if (voice) { hfSpeech += 100; hfLastVoice = now; }
+  if (hfSpeech >= HF_MIN_SPEECH && now - hfLastVoice > HF_PAUSE) stop();
+  else if (hfSpeech < HF_MIN_SPEECH && now - startedAt > HF_IDLE) discard(true);
+}
+hfBtn.addEventListener('click', () => setHandsFree(!handsFree));
+if (localStorage.getItem('st-hands-free')) setTimeout(() => setHandsFree(true), 500);
 
 // ---------------------------------------------------------------- conversation
 
