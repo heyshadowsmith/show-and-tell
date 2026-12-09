@@ -312,7 +312,7 @@ final class DockView: NSView {
         let sAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
         let tAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
         let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)
-        let icon: CGFloat = 16, total = icon + 8 + ss.width + 21 + 14 + ts.width
+        let icon: CGFloat = 16, total = icon + 8 + ss.width + 10 + 1 + 11 + 14 + ts.width
         var x = sendRect.midX - total / 2
         // The page's Send icon: the logo's capture corners around a paper plane.
         let box = NSRect(x: x - 2, y: sendRect.midY - 10, width: 20, height: 20), arm: CGFloat = 5.5

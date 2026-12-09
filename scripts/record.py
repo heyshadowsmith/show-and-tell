@@ -846,7 +846,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["messages"].append(msg)
                 S["status"] = ""
             preview = re.sub(r"[*_`#>\[\]]", "", text.strip().splitlines()[0])[:90]
-            threading.Thread(target=status_overlay, args=("toast Claude replied · " + preview,), daemon=True).start()
+            threading.Thread(target=status_overlay, args=("toast New reply · " + preview,), daemon=True).start()
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
         if path.startswith("/api/saved/"):
             # Copies and deletes files, so only this page and record.py: same check as /api/run.

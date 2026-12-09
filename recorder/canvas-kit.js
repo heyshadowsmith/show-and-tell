@@ -41,8 +41,8 @@
     if (!field || form.classList.contains('sat-composer')) return;
     const ta = document.createElement('textarea');
     ta.rows = 1;
-    ta.placeholder = (field.placeholder || 'Tell Claude anything…').replace(/\s*\(⌘↵ to send\)\s*/, '');
-    ta.setAttribute('aria-label', form.dataset.send || 'Message to Claude');
+    ta.placeholder = (field.placeholder || 'Say or type anything…').replace(/\s*\(⌘↵ to send\)\s*/, '');
+    ta.setAttribute('aria-label', form.dataset.send || 'Message');
     const btn = document.createElement('button');
     btn.className = 'sat-send'; btn.type = 'submit'; btn.disabled = true; btn.innerHTML = ARROW;
     btn.setAttribute('aria-label', 'Send');

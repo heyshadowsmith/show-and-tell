@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Show &amp; Tell with Claude</title>
+<title>Show &amp; Tell</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%230b0d12%22/%3E%3Cpath%20d%3D%22M6%2012V6h6M20%206h6v6M26%2020v6h-6M12%2026H6v-6%22%20fill%3D%22none%22%20stroke%3D%22%23c4f141%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cg%20fill%3D%22%23c4f141%22%3E%3Crect%20x%3D%2210.4%22%20y%3D%2213%22%20width%3D%222.4%22%20height%3D%226%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2214.8%22%20y%3D%2210%22%20width%3D%222.4%22%20height%3D%2212%22%20rx%3D%221.2%22/%3E%3Crect%20x%3D%2219.2%22%20y%3D%2212%22%20width%3D%222.4%22%20height%3D%228%22%20rx%3D%221.2%22/%3E%3C/g%3E%3C/svg%3E">
 <script type="module" src="https://ui-sdk.dev/web@0.1.0-beta.24.js"></script>
 <link rel="stylesheet" href="https://ui-sdk.dev/web@0.1.0-beta.24.css">
@@ -155,6 +155,9 @@
   .controls.dock { flex-wrap: wrap; min-width: 0; }
   /* ui-button hosts are display: contents, so the inner buttons are the flex items: the wide ones share one row. */
   .controls.dock :is(#btnStart, #btnStop, #btnDiscard, #btnSetup) [data-slot="button"] { flex: 1 1 0; width: auto; min-width: 0; }
+  /* Send takes Record's exact place and size (measured from Record into --rec-w); Discard gets the rest. */
+  :root { --rec-w: 174px; }
+  .controls.dock #btnStop [data-slot="button"] { flex: 0 0 var(--rec-w); width: var(--rec-w); padding-inline: 1rem; gap: 8px; }
   .composer { order: -1; flex: 1 0 100%; min-width: 0; display: flex; align-items: flex-end; gap: 8px; min-height: 2.9rem; padding: 6px 6px 6px 14px;
               border: 1px solid var(--ui-input); border-radius: 12px; background: var(--panel-2); transition: border-color .18s, box-shadow .18s; }
   .composer[hidden] { display: none; }
@@ -282,6 +285,12 @@
   body[data-official-spark] .who .spark-mark { display: none; }
   .msg.claude.fresh .spark-official { animation: spark-in .9s cubic-bezier(.2,.9,.3,1.3); }
   .msg.claude.fresh .spark-mark { animation: spark-in .9s cubic-bezier(.2,.9,.3,1.3); }
+  /* Replies carry the app's own mark (the capture corners), not a name. */
+  .who .reply-mark { width: 18px; height: 18px; flex: none; overflow: visible; }
+  .who .reply-mark .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .who .reply-mark .lb { fill: var(--ui-primary); }
+  .msg.claude.fresh .reply-mark { animation: mark-in .6s cubic-bezier(.2,.9,.3,1.3); }
+  @keyframes mark-in { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes spark-in { from { transform: rotate(-150deg) scale(.2); opacity: 0; } 60% { opacity: 1; } to { transform: rotate(0) scale(1); } }
   .bubble { min-width: 0; max-width: 100%; border-radius: 14px; padding: 10px 14px; overflow-wrap: anywhere; }
   .user .bubble { background: var(--ui-muted); border-bottom-right-radius: 4px; }
@@ -479,6 +488,33 @@
   .canvas-tabs { position: absolute; top: 14px; right: 18px; z-index: 5; display: none; padding: 3px; gap: 2px;
                  border-radius: 999px; background: rgba(11,13,18,.82); border: 1px solid var(--ui-border); backdrop-filter: blur(8px); }
   .stage[data-has-source] .canvas-tabs { display: inline-flex; }
+  /* Fullscreen: a corner button over the Canvas that fades in on hover, like a video player. */
+  .fs-btn { position: absolute; top: 14px; right: 18px; z-index: 6; display: none; place-items: center; width: 36px; height: 36px; padding: 0;
+            border-radius: 10px; background: rgba(11,13,18,.82); border: 1px solid var(--ui-border); color: var(--ui-foreground);
+            cursor: pointer; opacity: 0; transition: opacity .18s, color .15s, border-color .15s; backdrop-filter: blur(8px); }
+  .fs-btn svg { width: 18px; height: 18px; }
+  .fs-btn .i-exit, body[data-focus] .fs-btn .i-enter { display: none; }
+  body[data-focus] .fs-btn .i-exit { display: block; }
+  .stage[data-view="canvas"]:has(iframe#canvas[src]) .fs-btn { display: grid; }
+  .stage:hover .fs-btn, .fs-btn:focus-visible { opacity: 1; }
+  .fs-btn:hover { color: var(--ui-primary); border-color: var(--ui-primary); }
+  .stage:has(iframe#canvas[src]) .canvas-tabs { right: 64px; }  /* make room for the button */
+  /* Focus mode (the fullscreen button): the whole page goes fullscreen, the Canvas fills it, and the
+     conversation shrinks to just the Record button, bottom right (Send / Discard while a clip records). */
+  body[data-focus] { grid-template-columns: minmax(0, 1fr); }
+  body[data-focus] .wrap > .head { display: none; }
+  body[data-focus] aside { position: fixed; right: 20px; bottom: 20px; z-index: 40; width: auto; height: auto; display: block;
+                           border: 0; background: transparent; animation: fade-up .3s var(--ease-out) both; }
+  body[data-focus] aside > :not(.controls.dock) { display: none !important; }
+  body[data-focus] .controls.dock { border-top: 0; padding: 0; flex-wrap: nowrap; }
+  body[data-focus] .controls.dock > :is(#btnChange, #btnCam, #btnTake, #btnHands, .composer) { display: none !important; }
+  body[data-focus] .controls.dock [data-slot="button"] { min-width: 9rem; box-shadow: 0 12px 34px rgba(0,0,0,.55); }
+  body[data-focus] .controls.dock :is(#btnStart, #btnStop, #btnSetup) [data-slot="button"] { flex: 0 0 var(--rec-w); width: var(--rec-w); }
+  /* Over the Canvas, Discard needs its own solid background: the same dark chip the floating overlay
+     draws, so the page button and the overlay's copy look identical when the overlay hides or moves. */
+  body[data-focus] #btnDiscard [data-slot="button"][data-variant="ghost"] { background: rgb(26 26 26 / .94); border: 1px solid rgb(255 255 255 / .14);
+                                                                            color: #cbd5e1; backdrop-filter: blur(8px); transition: none; }
+  body[data-focus] #btnDiscard [data-slot="button"][data-variant="ghost"]:hover:not([data-disabled]) { background: rgb(51 51 51 / .94); color: #fff; }
   .canvas-tabs button { border: 0; background: none; color: var(--ui-muted-foreground); font: 600 12.5px var(--ui-font-sans);
                         padding: 5px 12px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; }
   .canvas-tabs button:hover { color: var(--ui-foreground); }
@@ -508,11 +544,12 @@
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
     <div class="canvas-tabs" id="canvasTabs" role="tablist" aria-label="Canvas view"><button type="button" role="tab" data-tab="preview" aria-selected="true">Preview</button><button type="button" role="tab" data-tab="code" aria-selected="false">Code</button></div>
+    <button type="button" class="fs-btn" id="btnFull" title="Focus mode: Canvas fullscreen, just the Record button" aria-label="Focus mode"><svg class="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><svg class="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
     <div class="maker canvas-maker">Made by <a href="https://shadowsmith.com" target="_blank" rel="noopener">Shadow Smith</a> with only his spacebar and voice.</div>
     <div class="field" id="field" aria-hidden="true"><canvas></canvas></div>
     <div class="empty canvas-empty" id="canvasEmpty">
-      <h2 class="cta">What should Claude show you?</h2>
-      <p class="cta-sub">Press <kbd>Space</kbd> to record, point at anything and say what you want, or pick one below. Whatever Claude makes for you lands right here.</p>
+      <h2 class="cta">What should we make?</h2>
+      <p class="cta-sub">Press <kbd>Space</kbd> to record, point at anything and say what you want, or pick one below. Whatever gets made lands right here.</p>
       <div class="tries" aria-label="Try one">
         <button type="button" data-try="Show me three directions for a landing page hero, side by side, so I can pick one.">Three hero designs to pick from</button>
         <button type="button" data-try="Make a plan for adding dark mode to my app, as cards I can start or skip.">A plan I can start or skip</button>
@@ -554,7 +591,7 @@
       <ol class="how">
         <li><span>1</span><div><span><b>Record</b> a clip</span><small><kbd>⌥</kbd><kbd>R</kbd> from any app</small></div></li>
         <li><span>2</span><div><span><b>Point</b> and talk</span><small>"make <i>this</i> bigger"</small></div></li>
-        <li><span>3</span><div><span><b>Send</b>, and Claude replies</span><small>and shows you on the Canvas</small></div></li>
+        <li><span>3</span><div><span><b>Send</b>, and get a reply</span><small>and see it on the Canvas</small></div></li>
       </ol>
       <p class="how-sub">While you record</p>
       <ul class="tools-grid">
@@ -567,7 +604,7 @@
         <li id="openSaved" class="tool-link" role="button" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg><div><b>Open saved things</b><small><kbd>⌘</kbd><kbd>K</kbd> to bring one back</small></div></li>
       </ul>
     </div>
-    <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Claude is working…</span></div>
+    <div class="working" id="working"><svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg><span id="workingText">Working on it…</span></div>
   </div>
   <div class="controls dock">
       <ui-button id="btnChange"><button data-variant="ghost" hidden title="Change screen: share a different screen or window" aria-label="Change screen">
@@ -588,7 +625,7 @@
         </button></ui-button>
       <!-- The message box: its own full-width row above the clip buttons. -->
       <div class="composer" id="composer" hidden>
-        <textarea id="msgInput" rows="1" placeholder="Message Claude…" aria-label="Message Claude"></textarea>
+        <textarea id="msgInput" rows="1" placeholder="Say or type what you want…" aria-label="Message"></textarea>
         <button type="button" class="round" id="btnRound" aria-label="Send" title="Send (Enter)" disabled>
           <svg class="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
         </button>
@@ -602,7 +639,7 @@
   </div>
 </aside>
 
-<div class="ended" id="ended"><div><h2>Conversation ended</h2><p>The recordings were deleted. You can close this tab, or ask Claude Code for a new video conversation.</p></div></div>
+<div class="ended" id="ended"><div><h2>Conversation ended</h2><p>The recordings were deleted. You can close this tab, or start a new video conversation from the terminal.</p></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -763,7 +800,7 @@ async function start(quiet) {
 
   let id, overlay = false;
   try { ({ id, overlay } = await (await fetch('/api/clip', { method: 'POST' })).json()); }
-  catch (e) { busy = false; setStep(2); alertMsg('Could not reach Claude Code.', 'Is the conversation still running?'); return; }
+  catch (e) { busy = false; setStep(2); alertMsg('Could not reach the assistant.', 'Is the conversation still running?'); return; }
   const surface = screenStream.getVideoTracks()[0].getSettings().displaySurface || '';
   const c = clip = { id, recorders: [], uploads: {}, failed: false, discarded: false, surface };
   makeRecorder(c, 'screen', screenStream, pickMime());
@@ -793,6 +830,11 @@ function reportDock() {
   });
 }
 addEventListener('resize', reportDock);
+// Record's size in the conversation panel, so Send (and focus mode's buttons) can match it exactly.
+new ResizeObserver(() => {
+  const w = inner('btnStart').getBoundingClientRect().width;
+  if (w > 0 && !document.body.hasAttribute('data-focus')) document.documentElement.style.setProperty('--rec-w', w + 'px');
+}).observe(inner('btnStart'));
 // ...and whenever the page's buttons move for any other reason, so the floating copies follow.
 new ResizeObserver(() => reportDock()).observe(document.querySelector('aside'));
 
@@ -807,14 +849,27 @@ async function toggleCam() {
     localStorage.removeItem('st-cam');
     return;
   }
-  try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
-  } catch (e) { alertMsg('The camera was blocked.', e.message); return; }
-  $('camPreview').srcObject = camStream; $('camTile').setAttribute('data-on', '');
+  if (!(await openCam())) return;
   b.setAttribute('aria-pressed', 'true'); toast('Camera on');
   localStorage.setItem('st-cam', '1');
 }
 inner('btnCam').addEventListener('click', toggleCam);
+
+// Opens the default camera and shows it in the tile.
+async function openCam() {
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
+  } catch (e) { alertMsg('The camera was blocked.', e.message); return false; }
+  $('camPreview').srcObject = camStream; $('camTile').setAttribute('data-on', '');
+  return true;
+}
+// The camera stays on across reloads: if it was on and Chrome already allows it, turn it back on.
+if (localStorage.getItem('st-cam')) {
+  navigator.permissions?.query({ name: 'camera' }).then(async (p) => {
+    if (p.state === 'granted' && !camStream && (await openCam())) inner('btnCam').setAttribute('aria-pressed', 'true');
+  }).catch(() => {});
+}
+localStorage.removeItem('st-cam-id');  // the camera picker is gone; forget its old choice
 
 // A demo take: one long recording of the screen and your voice (and the camera tile, since it's on
 // screen) that keeps running while you record and send clips as usual. Stopping it saves an .mp4.
@@ -882,7 +937,7 @@ async function stop() {
   await fetch(`/api/finish?id=${c.id}`, { method: 'POST', body: JSON.stringify({ duration, t0: c.t0, surface: c.surface }) }).catch(() => {});
   if (c.failed) alertMsg('Some of the clip failed to upload,', 'so it may have gaps.');
   busy = false;
-  if (screenStream) { setStep(2); $('startLabel').textContent = 'Record'; toast('Sent to Claude'); }
+  if (screenStream) { setStep(2); $('startLabel').textContent = 'Record'; toast('Sent'); }
   poll();
 }
 
@@ -1009,15 +1064,15 @@ const STATUS = {
   recording: ['Recording', ''],
   queued: ['Waiting to process', ''],
   processing: ['Processing', ''],
-  claimed: ['Claude is on it', 'wait'],
+  claimed: ['On it', 'wait'],
   answered: ['Seen', 'ok'],
-  saved: ['Your demo · not sent to Claude', ''],
+  saved: ['Your demo · not sent', ''],
   running: ['Running…', 'wait'],
   error: ['Failed', 'err'],
 };
 
 function statusFor(m, listening) {
-  if (m.state === 'ready') return listening ? ['Sending to Claude…', 'wait'] : ['Queued. Claude will see it next.', ''];
+  if (m.state === 'ready') return listening ? ['Sending…', 'wait'] : ['Queued, next up', ''];
   return STATUS[m.state] || [m.state, ''];
 }
 
@@ -1129,7 +1184,7 @@ function renderClaude(m) {
   if (rendered.has(m.id)) return;
   const el = document.createElement('article');
   el.className = 'msg claude';
-  el.innerHTML = '<div class="who"><span class="spark-official" aria-hidden="true"></span><svg class="spark-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.00 9.80L12.00 1.80M13.10 10.09L15.80 5.42M13.91 10.90L20.83 6.90M14.20 12.00L19.60 12.00M13.91 13.10L20.83 17.10M13.10 13.91L15.80 18.58M12.00 14.20L12.00 22.20M10.90 13.91L8.20 18.58M10.09 13.10L3.17 17.10M9.80 12.00L4.40 12.00M10.09 10.90L3.17 6.90M10.90 10.09L8.20 5.42"/></svg><span>Claude · <span class="time"></span></span></div><div class="bubble"></div>';
+  el.innerHTML = '<div class="who"><svg class="reply-mark" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></svg><span>Reply · <span class="time"></span></span></div><div class="bubble"></div>';
   el.querySelector('.time').textContent = clock(m.created);
   el.querySelector('.bubble').innerHTML = markdown(m.text);
   if (m.video) {  // Claude shows you back: a clip Claude recorded of the Canvas
@@ -1157,6 +1212,26 @@ addEventListener('message', async (e) => {
   await fetch('/api/text', { method: 'POST', body: JSON.stringify({ text: `${where}: ${text}` }) }).catch(() => {});
   poll();
 });
+// Fullscreen the Canvas (the whole stage, so the Preview/Code tabs come along). Esc exits.
+// Focus mode: one button. The page goes fullscreen, the Canvas fills it, and the conversation
+// shrinks to just the Record button, bottom right. Esc, or the button again, leaves.
+function setFocus(on) {
+  document.body.toggleAttribute('data-focus', on);
+  $('btnFull').setAttribute('aria-label', on ? 'Leave focus mode' : 'Focus mode');
+  $('btnFull').title = on ? 'Leave focus mode (Esc)' : 'Focus mode: Canvas fullscreen, just the Record button';
+  markLatest();
+}
+$('btnFull').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().then(() => setFocus(true)).catch(() => setFocus(!document.body.hasAttribute('data-focus')));
+});
+document.addEventListener('fullscreenchange', () => setFocus(!!document.fullscreenElement));
+// The floating panel shows only the newest reply.
+function markLatest() {
+  const all = document.querySelectorAll('#thread > .msg.claude');
+  all.forEach((el, i) => el.classList.toggle('latest', i === all.length - 1));
+}
+$('btnFull').title = 'Focus mode: Canvas fullscreen, just the Record button';
 function renderCanvas(c) {
   $('btnSave').hidden = !c;
   if (c && (!canvasNow || c.version !== canvasNow.version)) { delete $('btnSave').dataset.saved; $('saveLabel').textContent = 'Save'; }
@@ -1269,6 +1344,7 @@ function render(s) {
   const ids = new Set(s.messages.map((m) => m.id));
   for (const [id, el] of rendered) if (!ids.has(id)) { el.remove(); rendered.delete(id); }
   for (const m of s.messages) (m.role === 'claude' ? renderClaude(m) : renderUser(m, s));
+  markLatest();
   // Keep the thread in the server's order (a clip moves to the bottom when it's sent).
   // Only move nodes when the order is actually wrong, since moving a <video> resets it.
   const want = s.messages.map((m) => rendered.get(m.id));
@@ -1284,15 +1360,15 @@ function render(s) {
   document.body.toggleAttribute('data-working', working);
   document.body.toggleAttribute('data-processing', s.messages.some((m) => m.kind === 'video' && ['queued', 'processing'].includes(m.state)));
   animateFavicon(working);
-  $('workingText').textContent = s.status ? s.status : 'Claude is working…';
+  $('workingText').textContent = s.status ? s.status : 'Working on it…';
 
   const p = $('presence');
   p.toggleAttribute('data-on', s.claudeListening || working);
-  $('presenceText').textContent = working ? 'Claude is working' : s.claudeListening ? 'Claude is listening' : 'Claude is busy in the terminal';
+  $('presenceText').textContent = working ? 'Working' : s.claudeListening ? 'Listening' : 'Busy, back soon';
 
   const claudeCount = s.messages.filter((m) => m.role === 'claude').length;
   if (lastClaudeCount >= 0 && claudeCount > lastClaudeCount) {
-    if (document.hidden) { unread += claudeCount - lastClaudeCount; document.title = `(${unread}) Claude replied`; }
+    if (document.hidden) { unread += claudeCount - lastClaudeCount; document.title = `(${unread}) New reply`; }
     // the reply notice shows in the screen's bottom-left corner (status overlay)
   }
   lastClaudeCount = claudeCount;
@@ -1306,7 +1382,7 @@ function render(s) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { unread = 0; document.title = 'Show & Tell with Claude'; }
+  if (!document.hidden) { unread = 0; document.title = 'Show & Tell'; }
 });
 
 let pollTimer = null, failures = 0;
@@ -1318,7 +1394,7 @@ async function poll() {
     failures = 0;
     render(s);
   } catch (e) {
-    if (++failures >= 3) { $('presenceText').textContent = 'Lost contact with Claude Code'; $('presence').removeAttribute('data-on'); }
+    if (++failures >= 3) { $('presenceText').textContent = 'Lost contact'; $('presence').removeAttribute('data-on'); }
   }
   pollTimer = setTimeout(poll, document.hidden ? 2500 : 1000);
 }
@@ -1344,7 +1420,7 @@ function endUI() {
 }
 if (sessionStorage.getItem('rejoined')) {
   sessionStorage.removeItem('rejoined');
-  setTimeout(() => toast('Claude restarted the session. Earlier clips were cleared.'), 600);
+  setTimeout(() => toast('The session restarted. Earlier clips were cleared.'), 600);
 }
 let serverPid = null;
 fetch('/api/ping').then((r) => r.json()).then((p) => { serverPid = p.pid; }).catch(() => {});
@@ -1493,11 +1569,11 @@ async function watchPage() {
         olds[olds.length - 1].after(next);
         requestAnimationFrame(() => requestAnimationFrame(() => olds.forEach((st) => st.remove())));
       }
-      if (noStyle(html) === noStyle(pageHTML)) toast('Claude updated the page');
+      if (noStyle(html) === noStyle(pageHTML)) toast('The page was updated');
       else reloadPending = true;
       pageHTML = html;
     }
-    if (reloadPending && take && !watchPage.told) { watchPage.told = true; toast('Claude updated the page; it refreshes when your demo stops'); }
+    if (reloadPending && take && !watchPage.told) { watchPage.told = true; toast('The page was updated; it refreshes when your demo stops'); }
     if (reloadPending && !clip && !take && !busy && !ended) {  // never mid-clip or mid-demo
       sessionStorage.setItem('liveReload', JSON.stringify({ shared: !!screenStream }));
       location.reload();
@@ -1510,7 +1586,7 @@ async function watchPage() {
   const saved = JSON.parse(sessionStorage.getItem('liveReload') || 'null');
   if (!saved) return;
   sessionStorage.removeItem('liveReload');
-  setTimeout(() => toast(saved.shared ? 'Claude updated the page. Share your screen again' : 'Claude updated the page'), 300);
+  setTimeout(() => toast(saved.shared ? 'The page was updated. Share your screen again' : 'The page was updated'), 300);
 })();
 watchPage();
 poll();
