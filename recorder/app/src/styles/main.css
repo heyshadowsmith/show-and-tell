@@ -59,3 +59,26 @@ body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { 
 .st-say-wave i { width: 2px; border-radius: 1px; background: #c4f141; animation: st-wave .9s ease-in-out infinite; }
 .st-say-wave i:nth-child(2) { animation-delay: .15s; } .st-say-wave i:nth-child(3) { animation-delay: .3s; }
 @keyframes st-wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+
+/* Page themes (OpenUI Board theme=… / Option accent=…): every lime part takes the accent, because
+   Tailwind's lime utilities read --color-lime. spectrum: each option card gets its own, by its tag. */
+.st-board-bar { display: block; height: 3px; width: 56px; border-radius: 3px; margin-bottom: 14px; background: var(--color-lime); }
+.st-board[data-theme="spectrum"] .st-board-bar { width: 140px; background: linear-gradient(90deg, #c4f141, #2ee8ff, #b58cff, #ff8a3d, #ff6ad5, #ffd23f, #3ef0a6); }
+.st-board[data-theme="lime"], .st-option[data-accent="lime"] { --color-lime: #c4f141; }
+.st-board[data-theme="ember"], .st-option[data-accent="ember"] { --color-lime: #ff8a3d; }
+.st-board[data-theme="ocean"], .st-option[data-accent="ocean"] { --color-lime: #2ee8ff; }
+.st-board[data-theme="orchid"], .st-option[data-accent="orchid"] { --color-lime: #b58cff; }
+.st-board[data-theme="rose"], .st-option[data-accent="rose"] { --color-lime: #ff6ad5; }
+.st-board[data-theme="sun"], .st-option[data-accent="sun"] { --color-lime: #ffd23f; }
+.st-board[data-theme="mint"], .st-option[data-accent="mint"] { --color-lime: #3ef0a6; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="A"], [data-tag="1"]):not([data-accent]) { --color-lime: #c4f141; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="B"], [data-tag="2"]):not([data-accent]) { --color-lime: #2ee8ff; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="C"], [data-tag="3"]):not([data-accent]) { --color-lime: #b58cff; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="D"], [data-tag="4"]):not([data-accent]) { --color-lime: #ff8a3d; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="E"], [data-tag="5"]):not([data-accent]) { --color-lime: #ff6ad5; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="F"], [data-tag="6"]):not([data-accent]) { --color-lime: #ffd23f; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="G"], [data-tag="7"]):not([data-accent]) { --color-lime: #3ef0a6; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="H"], [data-tag="8"]):not([data-accent]) { --color-lime: #c4f141; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="I"], [data-tag="9"]):not([data-accent]) { --color-lime: #2ee8ff; }
+.st-board[data-theme="spectrum"] .st-option:is([data-tag="J"], [data-tag="10"]):not([data-accent]) { --color-lime: #b58cff; }
+.st-board[data-theme="spectrum"] .st-option { border-color: color-mix(in oklab, var(--color-lime) 28%, var(--color-line)); }

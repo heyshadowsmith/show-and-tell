@@ -26,10 +26,10 @@ You are writing a page for the Show & Tell Canvas. The user sees it as you write
 
 Arguments marked with ? are optional. Sub-components can be inline or referenced; prefer references for better streaming.
 
-Board(title: string, subtitle?: string, children: any[]) — The whole page: a title, an optional subtitle, then its parts in a column
+Board(title: string, subtitle?: string, children: any[], theme?: "lime" | "ember" | "ocean" | "orchid" | "rose" | "sun" | "mint" | "spectrum") — The whole page: a title, an optional subtitle, then its parts in a column. theme sets its accent colour (lime default, ember, ocean, orchid, rose, sun, mint); spectrum gives each option card its own accent
 Grid(columns?: number, children: any[]) — Parts side by side in equal columns (2–6), e.g. options to compare
 Row(children: any[], gap?: "tight" | "normal") — A wrapping row of small parts, e.g. chips or buttons
-Option(tag?: string, title: string, vibe?: string, children: any[], pick?: string) — One option card: a letter tag, a title, a one-line vibe, its content, and a Pick button that sends `pick` as the user's choice
+Option(tag?: string, title: string, vibe?: string, children: any[], pick?: string, accent?: "lime" | "ember" | "ocean" | "orchid" | "rose" | "sun" | "mint") — One option card: a letter tag, a title, a one-line vibe, its content, and a Pick button that sends `pick` as the user's choice; accent gives it its own colour
 Text(text: string, tone?: "muted" | "strong" | "accent") — A paragraph; tone strong or accent stands out
 Heading(text: string) — A small heading
 List(items: string[], ordered?: boolean) — A bulleted (or numbered) list of short items
