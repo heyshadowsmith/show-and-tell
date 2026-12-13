@@ -66,6 +66,8 @@ installs), and give the exact command.
   spread evenly; only comments are quiet.
 - Notices go to the screen's bottom-left corner (`toast`), never on top of the Canvas.
 - Keep the page calm: no extra loaders, outlines or boxes. When in doubt, remove.
+- Boards are fast to write with `/vendor/board/board.js` (Tailwind classes in the house
+  colours, `st-*` tags, streaming): see SKILL.md, "Write boards fast".
 
 ## What this user has liked
 

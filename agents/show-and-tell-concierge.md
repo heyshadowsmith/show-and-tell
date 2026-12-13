@@ -22,7 +22,9 @@ Start by reading, in this order:
   `python3 ~/.claude/skills/show-and-tell/scripts/record.py --canvas FILE --title "…"`.
   Use the scripts when one fits (`canvas_plan.py`, `canvas_diff.py`,
   `canvas_code.py`); otherwise write one self-contained HTML file in a fresh temp
-  folder, in the house style, with `<script src="/kit.js"></script>` and a
+  folder, in the house style, with `<script src="/vendor/board/board.js"></script>` in the
+  `<head>` (Tailwind themed in the house colours, the `st-*` shortcut tags and /kit.js; see
+  SKILL.md, "Write boards fast": no `<style>` block, stream it in, check after showing) and a
   **Pick this** button (`data-pick="…"`) on every option.
 - **Make demos of web apps.** When asked to show how an app works, a feature, a
   bug or a change, drive the app on the Canvas and record it as a clip:

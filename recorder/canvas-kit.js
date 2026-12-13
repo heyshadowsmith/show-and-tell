@@ -118,6 +118,66 @@
   });
   addEventListener('resize', drawMarks);
 
+  // Drawing on the Canvas: the recorder asks what each of the user's marks is about
+  // ({showAndTell: 'elementsAt', id, queries}) and gets back, per query, up to three candidates
+  // (selector, tag, visible text, score: lower is better). Two kinds of query:
+  //   {box: {x, y, w, h}}  something drawn around: the element whose box best matches it
+  //   {x, y}               something pointed at (an arrow's tip): the nearest element, up to 120px,
+  //                        with buttons, links, fields, headings and text winning close calls
+  const pathOf = (el) => {
+    const parts = [];
+    for (let n = el; n && n.nodeType === 1 && n !== document.body && parts.length < 5; n = n.parentElement) {
+      if (n.id) { parts.unshift(n.tagName.toLowerCase() + '#' + CSS.escape(n.id)); break; }
+      let s = n.tagName.toLowerCase() + [...n.classList].slice(0, 2).map((c) => '.' + CSS.escape(c)).join('');
+      const same = n.parentElement ? [...n.parentElement.children].filter((c) => c.tagName === n.tagName) : [];
+      if (same.length > 1) s += `:nth-of-type(${same.indexOf(n) + 1})`;
+      parts.unshift(s);
+    }
+    return parts.join(' > ');
+  };
+  const GENERIC = /^(div|section|main|article|aside|header|footer|nav|ul|ol|form|span|figure)$/;
+  const SKIP = /^(script|style|link|meta|br|svg|path|g|defs|template|noscript)$/i;
+  const info = (el, score) => {
+    const text = (el.innerText || el.getAttribute('alt') || el.getAttribute('aria-label') || el.value || '').trim().replace(/\s+/g, ' ');
+    return { selector: pathOf(el), tag: el.tagName.toLowerCase(), text: text.slice(0, 80), score: Math.round(score) };
+  };
+  const visible = () => [...document.body.querySelectorAll('*')].slice(0, 4000).filter((el) => {
+    if (SKIP.test(el.tagName) || el.closest('.sat-mark')) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 4 && r.height >= 4 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  });
+  const top3 = (list) => list.sort((a, b) => a.score - b.score).slice(0, 3);
+  function aroundBox(b, els) {  // best overlap (intersection over union) with what was drawn around
+    const out = [];
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      const iw = Math.min(r.right, b.x + b.w) - Math.max(r.left, b.x), ih = Math.min(r.bottom, b.y + b.h) - Math.max(r.top, b.y);
+      if (iw <= 0 || ih <= 0) continue;
+      const inter = iw * ih, iou = inter / (r.width * r.height + b.w * b.h - inter);
+      if (iou > 0.08) out.push(info(el, (1 - iou) * 100));
+    }
+    return top3(out);
+  }
+  function nearPoint(x, y, els) {  // nearest edge, not just what's directly under the point
+    const out = [];
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      if (d > 120) continue;
+      const inside = d === 0;
+      // inside: the innermost wins (bigger boxes around it score worse); outside: distance, plain boxes +30
+      const score = inside ? Math.sqrt(r.width * r.height) / 20 : d + (GENERIC.test(el.tagName.toLowerCase()) ? 30 : 0);
+      out.push(info(el, score));
+    }
+    return top3(out);
+  }
+  addEventListener('message', (e) => {
+    if (e.source !== parent || !e.data || e.data.showAndTell !== 'elementsAt') return;
+    const els = visible();
+    const items = (e.data.queries || e.data.points || []).map((q) => (!q ? [] : q.box ? aroundBox(q.box, els) : nearPoint(q.x, q.y, els)));
+    parent.postMessage({ showAndTell: 'elements', id: e.data.id, items }, '*');
+  });
+
   // Enter sends, Shift+Enter adds a line, as in the recorder's chat.
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('form[data-send]')) return;

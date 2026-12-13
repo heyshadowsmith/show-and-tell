@@ -24,10 +24,24 @@ fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
 "$VENV/bin/python" -m pip install --quiet faster-whisper numpy
 
+# whisper.cpp (optional, macOS with Homebrew): transcribes on the GPU while you talk, so a clip is
+# ready almost as soon as you send it. Without it, faster-whisper does the transcript after Send.
+if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
+  command -v whisper-server >/dev/null 2>&1 || { echo "Installing whisper.cpp with Homebrew..."; brew install whisper-cpp; }
+  MODEL="$HOME/.show-and-tell/models/ggml-base.bin"
+  if [ ! -s "$MODEL" ]; then
+    echo "Downloading the whisper.cpp base model (~150 MB)..."
+    mkdir -p "$(dirname "$MODEL")"
+    curl -fsSL -o "$MODEL.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin && mv "$MODEL.part" "$MODEL"
+  fi
+fi
+
 # The overlay for clicks, pointing and drawing (macOS only; optional).
 if [ "$(uname)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then
   mkdir -p "$HOME/.show-and-tell/bin"
   swiftc -O "$(dirname "$0")/overlay.swift" -o "$HOME/.show-and-tell/bin/overlay" && echo "Overlay built."
+  # The camera bridge: your iPhone (Continuity Camera) as the camera, which Chrome can't list itself.
+  swiftc -O "$(dirname "$0")/camera.swift" -o "$HOME/.show-and-tell/bin/camera" 2>/dev/null && echo "Camera bridge built."
 fi
 
 # The Show & Tell concierge agent, linked into Claude Code's agents folder.

@@ -261,6 +261,8 @@ InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
     var hk = EventHotKeyID()
     GetEventParameter(ev, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                       nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+    // ⌥Space (3) belongs to the status overlay, which runs all session: record.py starts or sends a clip.
+    if hk.id == 3 { emit(["type": "hotkey", "key": "option-space"]); return noErr }
     DispatchQueue.main.async { Ctl.shared.hotkey(hk.id) }
     return noErr
 }, 1, &spec, nil, nil)
@@ -418,28 +420,65 @@ func placeDock(_ n: [CGFloat]) {
 //   idle          hide the busy indicator
 //   toast TEXT    a notification in the bottom-left corner for a few seconds
 final class StatusView: NSView {
+    // The busy comet and the spinner are Core Animation layers: the window server animates them on
+    // the GPU, so this process doesn't wake up 30 times a second to redraw the whole screen.
+    // (Redrawing a full Retina screen per frame on the CPU cost ~10% of a core while Claude worked.)
+    private var busyLayers: [CALayer] = []
+    private let spinner = CAShapeLayer()
+
+    func setBusy(_ on: Bool, pillAt pill: NSRect?) {
+        wantsLayer = true
+        guard let root = layer else { return }
+        if on && busyLayers.isEmpty {
+            let edge = bounds.insetBy(dx: 3, dy: 3)
+            let path = CGPath(roundedRect: edge, cornerWidth: 10, cornerHeight: 10, transform: nil)
+            let perimeter = 2 * (edge.width + edge.height), seg = perimeter * 0.16
+            let track = CAShapeLayer()
+            track.path = path; track.fillColor = nil; track.lineWidth = 5
+            track.strokeColor = lime.withAlphaComponent(0.18).cgColor
+            busyLayers.append(track)
+            for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
+                let comet = CAShapeLayer()
+                comet.path = path; comet.fillColor = nil; comet.lineWidth = w; comet.lineCap = .round
+                comet.strokeColor = lime.withAlphaComponent(a).cgColor
+                comet.lineDashPattern = [NSNumber(value: Double(seg)), NSNumber(value: Double(perimeter - seg))]
+                let run = CABasicAnimation(keyPath: "lineDashPhase")
+                run.fromValue = 0; run.toValue = -perimeter; run.duration = Double(perimeter) / 900
+                run.repeatCount = .infinity; run.timingFunction = CAMediaTimingFunction(name: .linear)
+                comet.add(run, forKey: "run")
+                busyLayers.append(comet)
+            }
+            busyLayers.forEach { root.addSublayer($0) }
+            spinner.fillColor = nil; spinner.lineWidth = 2.2; spinner.lineCap = .round; spinner.strokeColor = lime.cgColor
+            spinner.path = CGPath(ellipseIn: CGRect(x: -6.5, y: -6.5, width: 13, height: 13), transform: nil)
+            spinner.strokeEnd = 0.75
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0; spin.toValue = -2 * Double.pi; spin.duration = 1; spin.repeatCount = .infinity
+            spinner.add(spin, forKey: "spin")
+            root.addSublayer(spinner)
+        }
+        if !on { busyLayers.forEach { $0.removeFromSuperlayer() }; busyLayers = []; spinner.removeFromSuperlayer() }
+        spinner.isHidden = pill == nil
+        if let pill = pill {
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            spinner.position = CGPoint(x: pill.minX + 20, y: pill.midY)
+            CATransaction.commit()
+        }
+    }
+
+    // Where the status pill goes for a given text (bottom middle).
+    func pillRect(_ text: String) -> NSRect {
+        let size = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)])
+        return NSRect(x: bounds.midX - size.width / 2 - 34, y: 34, width: size.width + 52, height: size.height + 16)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         NSColor.clear.set()
         dirtyRect.fill()
         let st = StatusCtl.shared, t = Date().timeIntervalSince1970
 
         if st.busy {
-            // One lime comet running round the screen edge, over a faint glow of the whole edge.
-            let edge = bounds.insetBy(dx: 3, dy: 3)
-            let track = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
-            track.lineWidth = 5
-            lime.withAlphaComponent(0.18).setStroke()
-            track.stroke()
-            let perimeter = 2 * (edge.width + edge.height), seg = perimeter * 0.16
-            let phase = CGFloat((t * 900).truncatingRemainder(dividingBy: Double(perimeter)))
-            for (w, a) in [(CGFloat(14), CGFloat(0.18)), (CGFloat(5), CGFloat(1))] {
-                let p = NSBezierPath(roundedRect: edge, xRadius: 10, yRadius: 10)
-                p.lineWidth = w
-                p.lineCapStyle = .round
-                p.setLineDash([seg, perimeter - seg], count: 2, phase: -phase)
-                lime.withAlphaComponent(a).setStroke()
-                p.stroke()
-            }
+            // The comet and spinner are layers (see setBusy); only the pill's text is drawn here.
             if !st.text.isEmpty {
                 let label = st.text as NSString
                 let attrs: [NSAttributedString.Key: Any] = [
@@ -452,15 +491,6 @@ final class StatusView: NSView {
                 lime.withAlphaComponent(0.6).setStroke()
                 bg.lineWidth = 1.5
                 bg.stroke()
-                // A small spinning arc before the text.
-                let c = NSPoint(x: pill.minX + 20, y: pill.midY)
-                let start = CGFloat((t * 360).truncatingRemainder(dividingBy: 360))
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: c, radius: 6.5, startAngle: -start, endAngle: -start - 270, clockwise: true)
-                arc.lineWidth = 2.2
-                arc.lineCapStyle = .round
-                lime.setStroke()
-                arc.stroke()
                 label.draw(at: NSPoint(x: pill.minX + 36, y: pill.minY + 8), withAttributes: attrs)
             }
         }
@@ -527,7 +557,7 @@ final class StatusCtl {
         }
         Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in
             let toasting = self.toastAt.map { Date().timeIntervalSince1970 - $0 < 5 } ?? false
-            if self.busy || self.countdown != nil || toasting { self.redraw() }
+            if self.countdown != nil || toasting { self.redraw() }  // busy animates itself (layers)
         }
     }
 
@@ -540,8 +570,10 @@ final class StatusCtl {
         switch cmd {
         case "busy":
             busy = true; text = arg
+            for v in views { v.setBusy(true, pillAt: arg.isEmpty ? nil : v.pillRect(arg)) }
         case "idle":
             busy = false; text = ""
+            for v in views { v.setBusy(false, pillAt: nil) }
         case "toast":
             toast = arg; toastAt = Date().timeIntervalSince1970
         case "countdown":
@@ -571,6 +603,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--window-title"), i + 1 < Comma
 }
 if CommandLine.arguments.contains("--status") {
     StatusCtl.shared.setup()
+    registerHotKey(49, id: 3)  // ⌥Space, from any app: start recording, or send the clip while recording
     DispatchQueue.global().async {
         while let line = readLine() {
             DispatchQueue.main.async { StatusCtl.shared.command(line.trimmingCharacters(in: .whitespaces)) }

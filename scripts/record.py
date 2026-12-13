@@ -25,6 +25,7 @@ it ends, unless --keep was given when it started. Per clip:
   frames/, transcript.json, prompt.md   from process_video.py
 """
 import argparse
+import base64
 import datetime
 import http.server
 import json
@@ -33,6 +34,7 @@ import os
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import sys
@@ -57,6 +59,8 @@ SESSION_PATH = os.path.join(HOME_DIR, "session.json")
 SETTING_KEYS = ()  # the page has no settings now; kept so old settings files load
 OVERLAY_SRC = os.path.join(HERE, "overlay.swift")
 OVERLAY_BIN = os.path.join(HOME_DIR, "bin", "overlay")
+CAMERA_SRC = os.path.join(HERE, "camera.swift")
+CAMERA_BIN = os.path.join(HOME_DIR, "bin", "camera")
 PORT = 47615
 CHROME = "/Applications/Google Chrome.app"
 PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been seen for this long
@@ -110,6 +114,16 @@ def probe_streams(path):
         return set()
 
 
+def copyable(path):
+    """H.264 video no wider than 1920 can go into the .mp4 files without re-encoding."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width",
+                          "-of", "csv=p=0", path], capture_output=True, text=True).stdout.strip().split(",")
+    try:
+        return out[0] == "h264" and int(out[1]) <= 1920
+    except (IndexError, ValueError):
+        return False
+
+
 def compose(out_dir):
     """Build recording.mp4 (screen + audio, for playback) and screen.mp4 (screen only, for screenshots)."""
     screen = os.path.join(out_dir, "screen.webm")
@@ -119,6 +133,22 @@ def compose(out_dir):
     has_cam = os.path.exists(cam) and "video" in probe_streams(cam)
     if "video" not in s_streams:
         raise RuntimeError("The screen recording is empty. Was screen sharing stopped before recording started?")
+
+    # Energy: the page records H.264 at most 1920 wide, so usually neither file needs the video
+    # re-encoded: copy it as is and only convert the audio. (Re-encoding a 30 s clip twice took
+    # ~10-27 CPU-seconds; copying takes a fraction of one.) The camera bubble still needs an encode.
+    if not has_cam and copyable(screen):
+        a_in = (["-i", mic] if "audio" in m_streams else [])
+        a_map = (["-map", "1:a"] if "audio" in m_streams else ["-map", "0:a"] if "audio" in s_streams else [])
+        cmds = [
+            ["ffmpeg", "-v", "error", "-y", "-i", screen] + a_in + ["-map", "0:v"] + a_map + ["-c:v", "copy"]
+            + (["-c:a", "aac", "-b:a", "128k"] if a_map else []) + ["-movflags", "+faststart", os.path.join(out_dir, "recording.mp4")],
+            ["ffmpeg", "-v", "error", "-y", "-i", screen, "-map", "0:v", "-c:v", "copy", "-an",
+             "-movflags", "+faststart", os.path.join(out_dir, "screen.mp4")],
+        ]
+        if all(subprocess.run(c, capture_output=True).returncode == 0 for c in cmds):
+            return bool(a_map)
+        log("Copying the clip failed; re-encoding it instead")
 
     inputs = ["-i", screen] + (["-i", mic] if "audio" in m_streams else [])
     if not has_cam:
@@ -145,8 +175,7 @@ def compose(out_dir):
     else:
         amap = []
 
-    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-           "-fps_mode", "cfr", "-r", "30"]
+    enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
     cmd = (["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", ";".join(filters)]
            + ["-map", "[vout]"] + amap + enc + (["-c:a", "aac", "-b:a", "128k"] if amap else [])
            + ["-movflags", "+faststart", os.path.join(out_dir, "recording.mp4")]
@@ -160,9 +189,10 @@ def compose(out_dir):
 # ---------------------------------------------------------------- overlay
 
 def build_overlay():
-    """Compile overlay.swift once (and again when it changes). Without it, clips still work."""
+    """Compile overlay.swift and camera.swift once (and again when they change). Both are optional."""
     if sys.platform != "darwin" or not shutil.which("swiftc"):
         return
+    build_camera()
     try:
         if os.path.exists(OVERLAY_BIN) and os.path.getmtime(OVERLAY_BIN) >= os.path.getmtime(OVERLAY_SRC):
             return
@@ -176,6 +206,178 @@ def build_overlay():
             log("Overlay build failed; clips will work without it.\n" + res.stderr[-1500:])
     except OSError as e:
         log(f"Overlay unavailable: {e}")
+
+
+def build_camera():
+    try:
+        if os.path.exists(CAMERA_BIN) and os.path.getmtime(CAMERA_BIN) >= os.path.getmtime(CAMERA_SRC):
+            return
+        os.makedirs(os.path.dirname(CAMERA_BIN), exist_ok=True)
+        res = subprocess.run(["swiftc", "-O", CAMERA_SRC, "-o", CAMERA_BIN + ".tmp"], capture_output=True, text=True)
+        if res.returncode == 0:
+            os.replace(CAMERA_BIN + ".tmp", CAMERA_BIN)
+            log("Camera bridge ready (iPhone via Continuity Camera).")
+        else:
+            log("Camera bridge build failed; the camera button uses Chrome's cameras.\n" + res.stderr[-800:])
+    except OSError as e:
+        log(f"Camera bridge unavailable: {e}")
+
+
+# ---------------------------------------------------------------- iPhone camera (Continuity Camera)
+#
+# Chrome doesn't list Continuity Camera, so the camera button asks here first: if an iPhone is
+# nearby, camera.swift captures it and serves Motion JPEG on 127.0.0.1, and the page shows that in
+# the camera tile. Otherwise the page uses Chrome's own camera, as before.
+CAMERA = {"proc": None, "port": None, "name": None, "lock": threading.Lock()}
+
+
+def camera_start():
+    """Start the iPhone bridge. Returns {"url", "name"}, or {"none": reason} to use Chrome's camera."""
+    with CAMERA["lock"]:
+        if CAMERA["proc"] and CAMERA["proc"].poll() is None:
+            return {"url": f"http://127.0.0.1:{CAMERA['port']}/stream.mjpg", "name": CAMERA["name"]}
+        if not os.path.exists(CAMERA_BIN):
+            return {"none": "no bridge"}
+        try:
+            cams = json.loads(subprocess.run([CAMERA_BIN, "--list"], capture_output=True, text=True, timeout=10).stdout or "[]")
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            cams = []
+        if not any(c.get("iphone") for c in cams):
+            return {"none": "no iPhone nearby"}
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        try:
+            proc = subprocess.Popen([CAMERA_BIN, "--serve", str(port)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True)
+        except OSError as e:
+            return {"none": str(e)}
+        # "ready <name>" once it's listening; the first time, macOS may ask for camera access first.
+        line = [None]
+        reader = threading.Thread(target=lambda: line.__setitem__(0, proc.stdout.readline()), daemon=True)
+        reader.start()
+        reader.join(30)
+        if not (line[0] or "").startswith("ready"):
+            proc.kill()
+            return {"none": {3: "no iPhone nearby", 5: "camera access is off"}.get(proc.poll(), "the iPhone camera didn't start")}
+        CAMERA.update(proc=proc, port=port, name=line[0][6:].strip())
+        log(f"iPhone camera on: {CAMERA['name']}")
+        return {"url": f"http://127.0.0.1:{port}/stream.mjpg", "name": CAMERA["name"]}
+
+
+def markup_message(req):
+    """A message from marks drawn on the Canvas: a screenshot of the page with the marks on it
+    (through Chrome, since the page can't capture its own sandboxed Canvas), and each mark in words
+    with the page element it's on."""
+    sketch = req.get("mode") == "sketch"  # A: a blank whiteboard; otherwise B: marks over the Canvas page
+    marks = [m for m in (req.get("marks") or []) if isinstance(m, dict)][:60]
+    if not marks:
+        return {"error": "no marks"}
+    rect = req.get("rect") or {}
+    title = str(req.get("title") or "")[:120]
+    note = str(req.get("note") or "").strip()[:4000]
+    c = S["canvas"] or {}
+    page = "" if sketch else (c.get("url") or (os.path.join(c["dir"], c["file"]) if c.get("dir") else ""))
+    with LOCK:
+        m = new_message(kind="text", state="recording", text="")
+    shot, scale = os.path.join(m["dir"], "sketch.png" if sketch else "markup.png"), 1.0
+    try:
+        ws = cdp.WS(cdp.recorder_page(f"http://localhost:{CTX['port']}"), timeout=10)
+        r = ws.call("Page.captureScreenshot", format="png", captureBeyondViewport=False,
+                    clip={"x": float(rect["x"]), "y": float(rect["y"]), "width": float(rect["w"]), "height": float(rect["h"]), "scale": 1})
+        ws.close()
+        with open(shot, "wb") as f:
+            f.write(base64.b64decode(r["data"]))
+        with open(shot, "rb") as f:  # PNG size from its header: the shot may be at device pixels
+            head = f.read(24)
+        scale = int.from_bytes(head[16:20], "big") / max(1.0, float(rect["w"]))
+    except Exception as e:  # no screenshot: the marks in words still say where
+        log(f"Markup screenshot failed: {e}")
+        shot = None
+    W, H = (round(float(rect.get("w", 0)) * scale), round(float(rect.get("h", 0)) * scale))
+    px = lambda v: round(float(v) * scale)
+    lines = []
+    for i, k in enumerate(marks, 1):
+        b = k.get("box") or {}
+        where = f"at ({px(b.get('x', 0))}, {px(b.get('y', 0))}), {px(b.get('w', 0))}×{px(b.get('h', 0))}"
+        if k.get("from") and k.get("to"):
+            where = f"from ({px(k['from'][0])}, {px(k['from'][1])}) to ({px(k['to'][0])}, {px(k['to'][1])})"
+        what = str(k.get("what") or "mark")[:60]
+        text = str(k.get("text") or "").strip()[:300]
+        el = k.get("element") or {}
+        on = ""
+        if el.get("selector"):
+            on = f" — {'pointing at' if k.get('from') else 'on'} `{str(el['selector'])[:200]}`" + (f" (“{str(el.get('text', ''))[:80]}”)" if el.get("text") else "")
+            alt = k.get("near") or {}
+            if alt.get("selector"):
+                on += f", or near `{str(alt['selector'])[:200]}`" + (f" (“{str(alt.get('text', ''))[:80]}”)" if alt.get("text") else "")
+        lines.append(f"{i}. **{what}**" + (f" “{text}”" if text else "") + f" {where}{on}")
+    shapes_path = os.path.join(m["dir"], "shapes.json")  # the drawing itself (a Quickdraw snapshot)
+    with open(shapes_path, "w") as f:
+        json.dump(req.get("shapes") or {}, f)
+    if sketch:
+        md = ["# Sketch", "", "The user sketched this on a whiteboard and sent it (an idea, a layout, a flow).", ""]
+    else:
+        md = ["# Markup on the Canvas", "",
+              f"The user drew on the Canvas page{f' “{title}”' if title else ''}" + (f" (`{page}`)" if page else "") + " and sent it.", ""]
+    if note:
+        md += ["They wrote:", ""] + ["> " + l for l in note.splitlines()] + [""]
+    if shot:
+        md += [f"![{'Sketch' if sketch else 'Markup'}]({os.path.basename(shot)})  ", f"`{shot}`", "",
+               ("The image is their sketch." if sketch else "The screenshot shows the page with their marks on it.")
+               + f" Positions below are pixels on that {W}x{H} image.", ""]
+    else:
+        md += ["(No screenshot could be taken; open the page above to see it.)", ""]
+    md += ["## " + ("Shapes" if sketch else "Marks"), ""] + lines + ["",
+           f"The exact drawing (every stroke, shape and label, as a Quickdraw snapshot) is `{shapes_path}`.", ""]
+    prompt = os.path.join(m["dir"], "prompt.md")
+    with open(prompt, "w") as f:
+        f.write("\n".join(md))
+    with open(os.path.join(m["dir"], "marks.json"), "w") as f:
+        json.dump({"title": title, "page": page, "rect": rect, "scale": scale, "marks": marks}, f, indent=1)
+    n = f"{len(marks)} {'shape' if sketch else 'mark'}{'s' if len(marks) != 1 else ''}"
+    summary = (f"✏︎ Sketch: {n}" if sketch else f"✏︎ Drew on the Canvas{f' ({title})' if title else ''}: {n}") + (f"\n\n{note}" if note else "")
+    update(m["id"], state="ready", text=summary, prompt=prompt, **({"thumb": shot} if shot else {}))
+    return {"id": m["id"]}
+
+
+def camera_rec_start(m):
+    """While a clip records, save the iPhone feed to camera.mkv: the helper's JPEGs copied as they
+    come (no re-encoding, so it costs next to nothing). The Mac's own camera is recorded by the page."""
+    with CAMERA["lock"]:
+        if not CAMERA["proc"] or CAMERA["proc"].poll() is not None:
+            return
+        url = f"http://127.0.0.1:{CAMERA['port']}/stream.mjpg"
+    try:
+        m["_camrec"] = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-y", "-use_wallclock_as_timestamps", "1", "-f", "mpjpeg", "-i", url,
+             "-c", "copy", os.path.join(m["dir"], "camera.mkv")],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log(f"Couldn't record the iPhone camera: {e}")
+
+
+def camera_rec_stop(m):
+    proc = m.pop("_camrec", None)
+    if proc and proc.poll() is None:
+        try:
+            proc.stdin.write(b"q")  # ffmpeg's own "stop": finishes the file properly
+            proc.stdin.flush()
+            proc.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+
+
+def camera_stop():
+    with CAMERA["lock"]:
+        proc = CAMERA["proc"]
+        CAMERA.update(proc=None, port=None, name=None)
+    if proc and proc.poll() is None:
+        try:
+            proc.stdin.close()  # it exits when its stdin closes
+            proc.wait(2)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
 
 
 def start_overlay(m):
@@ -219,6 +421,18 @@ STATUS = {"proc": None, "shown": None}
 TAKES = {}  # demo takes: id -> {"dir", "created", "ready"}
 
 
+def status_events(proc):
+    """⌥Space from the status overlay, pressed in any app: the page starts a clip, or sends the one recording."""
+    for line in proc.stdout:
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "hotkey":
+            with LOCK:
+                S["hotkey"] = (S.get("hotkey") or 0) + 1
+
+
 def status_overlay(line):
     """Send one command (countdown N / busy TEXT / idle) to the status overlay, starting it if needed."""
     if not os.path.exists(OVERLAY_BIN):
@@ -227,7 +441,8 @@ def status_overlay(line):
     if not proc or proc.poll() is not None:
         try:
             proc = STATUS["proc"] = subprocess.Popen([OVERLAY_BIN, "--status"], stdin=subprocess.PIPE,
-                                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+                                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            threading.Thread(target=status_events, args=(proc,), daemon=True).start()
         except OSError as e:
             log(f"Status overlay didn't start: {e}")
             return False
@@ -278,24 +493,298 @@ def update(mid, **fields):
                 return m
 
 
+# ---------------------------------------------------------------- live transcription (whisper.cpp)
+#
+# With whisper.cpp installed (brew install whisper-cpp) and its model in ~/.show-and-tell/models,
+# a whisper-server runs for the session (the model stays loaded, on the Mac's GPU), and each clip
+# is transcribed WHILE you talk: every few seconds the new audio up to the last pause is sent off,
+# so words are never cut in half, with the text so far as context. When you hit Send only the
+# last few seconds are left. Anything missing or failing falls back to faster-whisper, as before.
+
+MODELS_DIR = os.path.join(HOME_DIR, "models")
+WHISPER = {"proc": None, "port": None}
+LIVE_EVERY = 3.0         # seconds between looks at the growing recording
+LIVE_MIN = 4.0           # don't send less than this much new audio mid-recording
+LIVE_MAX = 15.0          # if nobody pauses for this long, cut anyway
+SILENCE = "silencedetect=noise=-32dB:d=0.25"
+
+
+def _opt(name, default=None):
+    """An option from the session's extra process_video args (e.g. --model small, --language en)."""
+    extra = CTX.get("extra") or []
+    return extra[extra.index(name) + 1] if name in extra and extra.index(name) + 1 < len(extra) else default
+
+
+def whisper_model_path():
+    path = os.path.join(MODELS_DIR, f"ggml-{_opt('--model', os.environ.get('SHOW_AND_TELL_MODEL', 'base'))}.bin")
+    return path if os.path.exists(path) and shutil.which("whisper-server") else None
+
+
+def whisper_start():
+    model = whisper_model_path()
+    if not model:
+        return False
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    try:
+        proc = subprocess.Popen(["whisper-server", "-m", model, "--host", "127.0.0.1", "--port", str(port), "-t", "4"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log(f"whisper-server didn't start: {e}")
+        return False
+    WHISPER.update(proc=proc, port=port)
+    for _ in range(120):  # loading the model takes a moment
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=0.5).read()
+            log(f"whisper.cpp ready on port {port} (live transcription on)")
+            return True
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.25)
+    log("whisper-server didn't come up; transcribing with faster-whisper")
+    WHISPER.update(proc=None, port=None)
+    return False
+
+
+def whisper_ok():
+    return bool(WHISPER["proc"] and WHISPER["proc"].poll() is None)
+
+
+def to_wav(src, out, start=0.0, length=None):
+    """16 kHz mono WAV of src from `start` seconds (for `length` seconds). Reads a still-growing webm fine."""
+    cmd = ["ffmpeg", "-v", "error", "-y", "-i", src, "-ss", f"{start:.3f}"] + (["-t", f"{length:.3f}"] if length else []) \
+        + ["-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", out]
+    return subprocess.run(cmd, capture_output=True).returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 44
+
+
+def wav_seconds(path):
+    return max(0.0, (os.path.getsize(path) - 44) / 32000)
+
+
+def silences(wav):
+    """[(start, end)] of the pauses in a WAV."""
+    err = subprocess.run(["ffmpeg", "-v", "info", "-nostats", "-i", wav, "-af", SILENCE, "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", err)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", err)]
+    return [(s, ends[i] if i < len(ends) else None) for i, s in enumerate(starts)]
+
+
+def whisper_transcribe(wav, prompt=""):
+    """Segments from the session's whisper-server: [{start, end, text}], times from the WAV's start."""
+    boundary = "----show-and-tell-" + str(time.time_ns())
+    fields = {"response_format": "verbose_json", "temperature": "0", "language": _opt("--language", "auto")}
+    if prompt:
+        fields["prompt"] = prompt[-220:]
+    body = b"".join(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode() for k, v in fields.items())
+    with open(wav, "rb") as f:
+        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n"
+                 "Content-Type: audio/wav\r\n\r\n").encode() + f.read() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{WHISPER['port']}/inference", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        data = json.loads(r.read())
+    segs = [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": s["text"].strip()}
+            for s in data.get("segments", []) if s.get("text", "").strip()]
+    # Whisper "hears" things in pure silence ("Thank you."); drop a part that's nearly all pause.
+    quiet = sum(((e if e is not None else wav_seconds(wav)) - s) for s, e in silences(wav))
+    if wav_seconds(wav) and quiet / wav_seconds(wav) > 0.9:
+        return [], data.get("language")
+    return segs, data.get("language")
+
+
+class Live:
+    """Transcribes one clip's mic recording while it's being recorded."""
+
+    def __init__(self, m):
+        self.m, self.mic = m, os.path.join(m["dir"], "mic.webm")
+        self.done_to, self.segments, self.language, self.failed = 0.0, [], None, False
+        self.stop, self.lock = threading.Event(), threading.Lock()
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    def _send(self, wav, offset):
+        segs, lang = whisper_transcribe(wav, " ".join(s["text"] for s in self.segments))
+        self.language = self.language or lang
+        self.segments += [{"start": round(s["start"] + offset, 2), "end": round(s["end"] + offset, 2), "text": s["text"]} for s in segs]
+
+    def step(self, final=False):
+        """Transcribe new audio up to the last pause (or all of it, at the end)."""
+        if not os.path.exists(self.mic) or os.path.getsize(self.mic) == 0:
+            return
+        tmp = os.path.join(self.m["dir"], "live.wav")
+        if not to_wav(self.mic, tmp, self.done_to):
+            return
+        have = wav_seconds(tmp)
+        cut = have
+        if not final:
+            if have < LIVE_MIN:
+                return
+            # the middle of the last pause that's at least LIVE_MIN in and ends before the newest audio
+            pauses = [(s + e) / 2 for s, e in silences(tmp) if e is not None and s >= LIVE_MIN - 1 and e < have - 0.2]
+            cut = pauses[-1] if pauses else (LIVE_MAX if have >= LIVE_MAX else None)
+            if cut is None:
+                return
+        part = os.path.join(self.m["dir"], "live-part.wav")
+        if cut < have:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", tmp, "-t", f"{cut:.3f}", "-c", "copy", part], capture_output=True)
+        else:
+            os.replace(tmp, part)
+        self._send(part, self.done_to)
+        self.done_to += cut
+
+    def loop(self):
+        while not self.stop.wait(LIVE_EVERY):
+            with self.lock:
+                try:
+                    self.step()
+                except Exception as e:  # the final pass at Send will redo what's missing
+                    log(f"Live transcription hiccup (message {self.m['id']}): {e}")
+
+    def finish(self, out_path):
+        """Stop, transcribe the rest, write transcript.json. Returns False if it couldn't."""
+        self.stop.set()
+        with self.lock:
+            try:
+                self.step(final=True)
+            except Exception as e:
+                log(f"Live transcription failed (message {self.m['id']}): {e}; using faster-whisper")
+                return False
+        for f in ("live.wav", "live-part.wav"):
+            try:
+                os.remove(os.path.join(self.m["dir"], f))
+            except OSError:
+                pass
+        with open(out_path, "w") as f:
+            json.dump({"language": self.language, "segments": self.segments, "live": True}, f, indent=1)
+        return True
+
+
+# The clip pipeline (screenshots + Whisper) runs in one long-lived process per session,
+# pipeline_server.py, so Python, the imports and the Whisper model load once, not per clip.
+PIPE = {"proc": None, "lock": threading.Lock(), "waiters": {}}
+
+
+def pipeline_start():
+    """Start the session's pipeline_server.py (and a thread that hands each answer to its caller)."""
+    if not os.path.exists(VENV_PY):
+        return None
+    try:
+        proc = subprocess.Popen([VENV_PY, os.path.join(HERE, "pipeline_server.py")], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                env=dict(os.environ, SHOW_AND_TELL_PRELOAD="0" if whisper_ok() else "1"))
+    except OSError as e:
+        log(f"Clip pipeline didn't start: {e}")
+        return None
+
+    def answers():
+        for line in proc.stdout:
+            try:
+                res = json.loads(line)
+            except ValueError:
+                continue
+            w = PIPE["waiters"].pop(res.get("id"), None)
+            if w:
+                w["res"] = res
+                w["event"].set()
+        for w in list(PIPE["waiters"].values()):  # it died: nobody waits forever
+            w["event"].set()
+        PIPE["waiters"].clear()
+    threading.Thread(target=answers, daemon=True).start()
+    PIPE["proc"] = proc
+    return proc
+
+
+def pipeline_send(job, wait=None):
+    """Send a job to the warm pipeline. With wait (seconds), return its answer, else None."""
+    with PIPE["lock"]:
+        proc = PIPE["proc"]
+        if not proc or proc.poll() is not None:
+            proc = pipeline_start()
+            if not proc:
+                return None
+        w = None
+        if wait:
+            w = PIPE["waiters"][job["id"]] = {"event": threading.Event(), "res": None}
+        try:
+            proc.stdin.write(json.dumps(job) + "\n")
+            proc.stdin.flush()
+        except OSError as e:
+            log(f"Clip pipeline failed ({e})")
+            proc.kill()
+            return None
+    if w:
+        w["event"].wait(wait)
+        return w["res"]
+    return None
+
+
+def pipeline_run(mid, args):
+    """Screenshots + transcript for a clip on the warm pipeline. Returns prompt.md's path, or None to fall back."""
+    res = pipeline_send({"id": mid, "args": args}, wait=600)
+    if res is None:
+        return None
+    if res.get("error"):
+        raise RuntimeError(res["error"])
+    return res["prompt"]
+
+
+def shots_start(m):
+    """Find the clip's screenshots while it records (pipeline_server's LiveShots)."""
+    pipeline_send({"id": f"s{m['id']}", "op": "shots_start", "video": os.path.join(m["dir"], "screen.webm"),
+                   "out": m["dir"], "threshold": _opt("--threshold"), "mask": _opt("--mask"),
+                   "max_width": _opt("--max-width")})
+    m["_shots"] = True
+
+
 def process_clip(m):
     out_dir = m["dir"]
     try:
-        update(m["id"], state="processing", step="Combining screen and audio")
+        update(m["id"], state="processing", step="Finishing up")
+        # The live screenshots and the live transcript finish while the video is combined: all
+        # three only have the last second or so left to do.
+        shots, heard, side = {}, {}, []
+        transcript = os.path.join(out_dir, "transcript.json")
+        if m.pop("_shots", None):
+            side.append(threading.Thread(target=lambda: shots.update(
+                pipeline_send({"id": f"s{m['id']}", "op": "shots_finish"}, wait=120) or {})))
+        live = m.pop("_live", None)
+        if live:
+            side.append(threading.Thread(target=lambda: heard.update(ok=live.finish(transcript))))
+        for t in side:
+            t.start()
         has_audio = compose(out_dir)
-        update(m["id"], step="Finding screenshots and transcribing")
+        for t in side:
+            t.join()
+        update(m["id"], step="Saving screenshots")
         py = VENV_PY if os.path.exists(VENV_PY) else sys.executable
-        cmd = [py, os.path.join(HERE, "process_video.py"), os.path.join(out_dir, "screen.mp4"), "--out", out_dir]
+        args = [os.path.join(out_dir, "screen.mp4"), "--out", out_dir]
         if has_audio:
-            cmd += ["--audio", os.path.join(out_dir, "recording.mp4")]
+            # Whisper reads the mic recording directly; the mixed recording.mp4 has the same voice.
+            mic = os.path.join(out_dir, "mic.webm")
+            args += ["--audio", mic if "audio" in probe_streams(mic) else os.path.join(out_dir, "recording.mp4")]
         events = os.path.join(out_dir, "events.jsonl")
         if m.get("t0") and m.get("surface") == "monitor" and os.path.exists(events):
-            cmd += ["--events", events, "--t0", str(m["t0"])]
-        cmd += CTX["extra"]
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise RuntimeError(res.stderr[-1500:] or "process_video.py failed")
-        prompt = res.stdout.strip().splitlines()[-1]
+            args += ["--events", events, "--t0", str(m["t0"])]
+        args += CTX["extra"]
+        for name in ("camera.mkv", "camera.webm"):  # the iPhone (bridge) or the Mac's camera (page)
+            cam_file = os.path.join(out_dir, name)
+            if os.path.exists(cam_file) and os.path.getsize(cam_file) > 0:
+                args += ["--camera", cam_file]
+                break
+        if shots.get("live_shots"):
+            args += ["--live-shots", shots["live_shots"], "--samples", shots["samples"]]
+        elif shots.get("error"):
+            log(f"Live screenshots failed (message {m['id']}): {shots['error']}; finding them now")
+        if heard.get("ok") and has_audio:
+            args += ["--transcript", transcript]
+        prompt = pipeline_run(m["id"], args)
+        if not prompt:
+            res = subprocess.run([py, os.path.join(HERE, "process_video.py")] + args, capture_output=True, text=True)
+            if res.returncode != 0:
+                raise RuntimeError(res.stderr[-1500:] or "process_video.py failed")
+            prompt = res.stdout.strip().splitlines()[-1]
         segments, frames = [], []
         try:
             with open(os.path.join(out_dir, "transcript.json")) as f:
@@ -463,7 +952,8 @@ def public_state():
     return {"messages": msgs, "status": S["status"], "ended": S["ended"],
             "canvas": {"version": c["version"], "title": c["title"], "url": c.get("url")} if c else None,
             "points": S["points"],
-            "claudeListening": time.time() - S["claude_seen"] < 4}
+            "claudeListening": time.time() - S["claude_seen"] < 4,
+            "hotkey": S.get("hotkey") or 0}
 
 
 def end_session():
@@ -474,6 +964,10 @@ def end_session():
         for m in S["messages"]:
             stop_overlay(m)
     log("Conversation ended.")
+    camera_stop()
+    for proc in (PIPE["proc"], WHISPER["proc"]):
+        if proc and proc.poll() is None:
+            proc.terminate()
     threading.Timer(4.0, CTX["server"].shutdown).start()  # long enough for the page and `wait` to notice
 
 
@@ -578,6 +1072,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if os.path.exists(f):
                     return self._file(f, "image/png")
             return self._send(404, {"error": "Claude app not found"})
+        if path.startswith("/vendor/"):
+            # Third-party code shipped with the recorder (Quickdraw, MIT): files under recorder/vendor only.
+            base = os.path.realpath(os.path.join(RECORDER_DIR, "vendor"))
+            full = os.path.realpath(os.path.join(base, urllib.parse.unquote(path[len("/vendor/"):])))
+            if not full.startswith(base + os.sep) or not os.path.isfile(full):
+                return self._send(404, {"error": "not found"})
+            ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+            if full.endswith(".js"):
+                ctype = "text/javascript"
+            if ctype.startswith("text/"):
+                ctype += "; charset=utf-8"
+            return self._file(full, ctype)
         if path == "/kit.js":
             with open(os.path.join(RECORDER_DIR, "canvas-kit.js"), "rb") as f:
                 return self._send(200, f.read(), "text/javascript; charset=utf-8")
@@ -634,11 +1140,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if S["ended"]:
             return self._send(410, {"error": "conversation ended"})
 
+        if path == "/api/markup":
+            # The user drew on the Canvas (Quickdraw) and sent it. Same guard as /api/run: it
+            # screenshots this window through Chrome.
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
+            try:
+                req = json.loads(body or b"{}")
+            except ValueError:
+                return self._send(400, {"error": "bad request"})
+            return self._send(200, markup_message(req))
+        if path in ("/api/camera/start", "/api/camera/stop", "/api/camera/list"):
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
+            if path == "/api/camera/stop":
+                camera_stop()
+                return self._send(200, {"ok": True})
+            if path == "/api/camera/list":  # the iPhone(s) the bridge can reach (Chrome lists the rest)
+                try:
+                    cams = json.loads(subprocess.run([CAMERA_BIN, "--list"], capture_output=True, text=True,
+                                                     timeout=10).stdout or "[]") if os.path.exists(CAMERA_BIN) else []
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    cams = []
+                return self._send(200, {"phones": [c["name"] for c in cams if c.get("iphone")]})
+            return self._send(200, camera_start())
+
         # --- from the page
         if path == "/api/clip":
             with LOCK:
                 m = new_message(kind="video", state="recording")
             start_overlay(m)
+            camera_rec_start(m)
+            if whisper_ok():
+                m["_live"] = Live(m)
+            shots_start(m)
             return self._send(200, {"id": m["id"], "overlay": "_overlay" in m})
         if path == "/api/take/start":
             # A demo take: one long recording of the screen and your voice that keeps going while
@@ -684,7 +1221,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/chunk":
             kind = parse_qs(url.query).get("kind", [""])[0]
             m = self._msg(url.query)
-            if kind not in ("screen", "mic", "cam") or not m or m.get("state") != "recording":
+            if kind not in ("screen", "mic", "cam", "camera") or not m or m.get("state") != "recording":
                 return self._send(400, {"error": "bad chunk"})
             with open(os.path.join(m["dir"], f"{kind}.webm"), "ab") as f:
                 f.write(body)
@@ -694,6 +1231,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not m or m.get("state") != "recording":
                 return self._send(409, {"error": "not recording"})
             stop_overlay(m)
+            camera_rec_stop(m)
             try:
                 info = json.loads(body or b"{}")
                 duration = float(info.get("duration") or 0)
@@ -711,6 +1249,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             m = self._msg(url.query)
             if m and m.get("state") == "recording":
                 stop_overlay(m)
+                camera_rec_stop(m)
+                if m.get("_live"):
+                    m.pop("_live").stop.set()
+                if m.pop("_shots", None):
+                    pipeline_send({"id": f"s{m['id']}", "op": "shots_cancel"})
                 with LOCK:
                     S["messages"].remove(m)
                 shutil.rmtree(m["dir"], ignore_errors=True)
@@ -963,8 +1506,16 @@ def serve(args, extra):
     CTX["server"] = server
     port = CTX["port"] = server.server_address[1]
     threading.Thread(target=worker, daemon=True).start()
+
+    def warm_up():  # whisper.cpp first; the pipeline only preloads faster-whisper without it
+        whisper_start()
+        pipeline_start()
+    threading.Thread(target=warm_up, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
-    threading.Thread(target=build_overlay, daemon=True).start()
+    def overlays():  # build first (it may have changed), then start the status overlay: it runs all
+        build_overlay()  # session and owns the ⌥Space hotkey (and the glow while Claude works)
+        status_overlay("idle")
+    threading.Thread(target=overlays, daemon=True).start()
     threading.Thread(target=status_watch, daemon=True).start()
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")

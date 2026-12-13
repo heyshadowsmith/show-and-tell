@@ -40,9 +40,9 @@ python3 ~/.claude/skills/show-and-tell/scripts/record.py
 
 The first run starts the session and opens the page. Later runs reuse it (and
 reopen the tab only if it was closed). Tell the user once, in one or two lines:
-share a screen, click **Record a clip** (or ⌥R), talk, click **Send to Claude**.
+share a screen, click **Record** (or press ⌥Space in any app), talk, click **Send** (or ⌥Space again).
 While a clip records, a small native overlay marks clicks and pointing, ⌥D
-draws on the screen in any app, and ⌥R sends the clip from any app. They can
+draws on the screen in any app, and ⌥Space (or ⌥R) sends the clip from any app. They can
 also type in the chat. A **Hands-free** toggle (after Record, in the bottom bar) records all the time and
 sends a clip by itself when they pause after speaking, so expect many short clips. Then wait for the background command to finish.
 Don't poll it.
@@ -153,6 +153,25 @@ A `selector` ring works in Canvas pages that load `/kit.js`: the page scrolls to
 it. An `x`/`y` ring (percent of the
 preview) works anywhere, including over the user's screen or a live app. Say in
 your reply what you pointed at, and clear the rings when the topic moves on.
+
+**Write boards fast.** For any page you write (options, wireframes, mockups), put
+`<script src="/vendor/board/board.js"></script>` in its `<head>`. It brings the
+dark house style, **Tailwind** themed with `bg panel panel2 line ink muted lime rec`
+colours (so write no `<style>` block, only classes, and any layout still works),
+`/kit.js`, and optional shortcut tags you can mix with any HTML:
+`<st-option tag="A" title="…" vibe="…" pick="…">…</st-option>` (a card with a Pick
+button), `<st-window title="…" right="…" body="grid grid-cols-[22%_1fr_26%]">…</st-window>`
+(an app-window mock), `<st-ring style="left:…;top:…;width:…;height:…">` (a lime ring),
+`<st-lines n="3">` (placeholder text), `<st-pick text="…">Label</st-pick>`, and
+`<st-foot pick="…" label="…">My pick: …</st-foot>`. Then **stream it**: write the
+`<head>` and the title first, show it with `--canvas` straight away, and append each
+card with `cat >> FILE <<'EOF'` as you go, ending with `</body></html>`. The Canvas adds
+each part as it lands, without reloading. **Check after showing, not before**: run
+`scripts/canvas_check.py` in the background (it screenshots the live Canvas page in
+about 2 s and prints the PNG path), read it, and fix anything off. **Patch, don't rewrite**:
+for a follow-up or variation on the page that's showing, edit that file in place (Edit,
+or a few appended cards); a board.js page picks up the change within about 1.5 s, keeping
+the user's scroll, so there's no need to show it again. Write a new file only for a new page.
 
 **Make canvas pages clickable.** Add `<script src="/kit.js"></script>` and the
 user can answer without recording:
