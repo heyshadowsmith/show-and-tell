@@ -5,6 +5,7 @@ import { isRecording, takeRunning, toggleRecording, stopAll, pushStart, pushEnd 
 import { toggleSwitcher, closeSwitcher } from './saved';
 import { markStop, markSend } from './markup';
 import { CHECK_ICON, COPY_ICON } from '../lib/markdown';
+import { canvasWindow } from './canvas';
 
 // ---- focus mode: the Canvas fills the screen; the conversation shrinks to the Record button.
 export function setFocus(on: boolean) { ui.focus = on; document.body.toggleAttribute('data-focus', on); }
@@ -83,6 +84,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey && e.code === 'KeyR' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); toggleRecording(); return; }
   // Space: tap to start a clip and tap again to send it, or hold it while you talk and let go to send
   // (walkie-talkie). Hands-free, holding it means "I'm talking" until you let go.
+  if (gameKey(e)) return;
   if (e.code !== 'Space' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   if (document.body.hasAttribute('data-marking')) return;  // drawing: Space is Quickdraw's (pan)
   if (t.closest?.('input, textarea, select, [contenteditable], video, audio')) return;
@@ -92,7 +94,22 @@ document.addEventListener('keydown', (e) => {
   pushStart();
 });
 let spaceDown = false;
+// A game on the Canvas (its page has <meta name="show-and-tell:keys">) keeps Space, the arrows and WASD
+// even when the recorder has focus (after a click on the conversation, say): they go to the game, so
+// playing never starts a clip. ⌥Space still records; typing in the message box is untouched.
+// Space, the arrows and every letter key (no modifiers): the recorder itself uses none of them bare.
+const GAME_KEYS = { has: (code: string) => code === 'Space' || code.startsWith('Arrow') || /^Key[A-Z]$/.test(code) };
+function gameKey(e: KeyboardEvent) {
+  if (!ui.canvas.keys || e.metaKey || e.ctrlKey || e.altKey || !GAME_KEYS.has(e.code)) return false;
+  if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]')) return false;
+  const w = canvasWindow();
+  if (!w) return false;
+  e.preventDefault();
+  w.postMessage({ showAndTell: 'key', type: e.type, key: e.key, code: e.code }, '*');
+  return true;
+}
 document.addEventListener('keyup', (e) => {
+  if (gameKey(e)) return;
   if (e.code !== 'Space' || !spaceDown) return;
   spaceDown = false;
   pushEnd();
@@ -190,7 +207,7 @@ import { voice } from './voice';
 let uiTimer: ReturnType<typeof setTimeout> | undefined;
 watch(() => ({
   shared: ui.shared, recording: ui.step === 3, take: ui.take.on, cameraOn: ui.cam.on, camera: ui.cam.on ? camLabel() : '',
-  handsFree: ui.handsFree, voice: voice.on, focus: ui.focus, marking: ui.marking || '', canvas: ui.canvas.now?.title || '', menuOpen: ui.recMenu.open,
+  voice: voice.on, focus: ui.focus, marking: ui.marking || '', canvas: ui.canvas.now?.title || '',
 }), (s) => {
   clearTimeout(uiTimer);
   uiTimer = setTimeout(() => { post('/api/ui-state', s); }, 150);

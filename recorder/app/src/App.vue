@@ -7,6 +7,7 @@ import HeaderBar from './components/HeaderBar.vue';
 import Stage from './components/Stage.vue';
 import Conversation from './components/Conversation.vue';
 import Spotlight from './components/Spotlight.vue';
+import ScreenPicker from './components/ScreenPicker.vue';
 import './composables/page';
 
 onMounted(() => { live(); });
@@ -23,6 +24,7 @@ onMounted(() => { live(); });
   </main>
   <Conversation />
   <Spotlight />
+  <ScreenPicker />
   <div id="ended" class="ended" :data-show="ui.endedShow ? '' : undefined">
     <div><h2>Conversation ended</h2><p>The recordings were deleted. You can close this tab, or start a new video conversation from the terminal.</p></div>
   </div>

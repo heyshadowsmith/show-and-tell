@@ -33,15 +33,14 @@ export const ui = reactive({
   endedShow: false,       // nothing came back: show the "ended" screen
   timer: '00:00',
   recordingId: null as number | null,
-  editing: false,  // the clip recording is a quick edit (⌥E)
+  editing: false,
+  screenPicker: { open: false },
+  screenName: '',  // what's shared through the screen bridge  // the clip recording is a quick edit (⌥E)
   take: { on: false, time: '00:00', counting: false, countdown: 0 },
-  handsFree: false,
-  hearing: false,
   claudeSpeaking: false,  // a reply is being read aloud
   pushing: false,         // Space is held: talking, walkie-talkie style
   cam: { on: false, phone: false, phoneSrc: '', name: '', busy: false },
   camMenu: { open: false, rows: [] as { icon: 'phone' | 'cam'; name: string; note: string; value: string; checked: boolean }[], tip: '' },
-  recMenu: { open: false },
   marking: null as null | 'markup' | 'sketch',
   focus: false,
   toast: { text: '', show: false, n: 0 },
@@ -49,7 +48,7 @@ export const ui = reactive({
   clearConfirm: false,
   saved: false,
   switcher: { open: false, items: [] as SavedItem[], filter: '', sel: 0, confirm: '' as string },
-  canvas: { now: null as Canvas | null, version: 0, tab: 'preview' as 'preview' | 'code', hasSource: false, swapping: false },
+  canvas: { now: null as Canvas | null, version: 0, tab: 'preview' as 'preview' | 'code', hasSource: false, swapping: false, keys: false },
   composer: '',
   pinned: true,
   unread: 0,

@@ -22,6 +22,7 @@ let first = true;
 function renderCanvas(c: Canvas | null) {
   if (!c) {
     if (ui.canvas.now) { ui.canvas.now = null; ui.canvas.version = 0; ui.saved = false; }
+    ui.canvas.keys = false;
     first = false;
     return;
   }
@@ -33,6 +34,7 @@ function renderCanvas(c: Canvas | null) {
   ui.canvas.hasSource = false;
   if (wasShown && !isOpenUI(c)) {  // cross-fade: out, swap, back in once it has loaded
     ui.canvas.swapping = true;
+    ui.canvas.keys = false;  // a new page: it says again if it wants the keys
     setTimeout(() => { ui.canvas.now = c; ui.canvas.version = c.version; }, 200);
     setTimeout(() => { ui.canvas.swapping = false; }, 2500);  // never stay hidden
   } else { ui.canvas.now = c; ui.canvas.version = c.version; }
@@ -112,6 +114,10 @@ export async function sendFromCanvas(text: string) {
 addEventListener('message', (e) => {
   if (!frame || e.source !== frame.contentWindow || !ui.canvas.now || ui.canvas.now.url) return;
   if (e.data?.showAndTell === 'cmdk') return void openSwitcher();
+  if (e.data?.showAndTell === 'keys') { ui.canvas.keys = true; return; }
   const text = e.data?.showAndTell === 'send' && String(e.data.text || '').trim();
   if (text) sendFromCanvas(text);
 });
+
+/** The Canvas page's window, for handing it keys (page.ts). */
+export function canvasWindow() { return frame?.contentWindow || null; }

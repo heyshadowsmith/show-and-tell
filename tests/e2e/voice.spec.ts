@@ -34,9 +34,7 @@ test('Kokoro speaks replies: /api/tts makes a WAV, and the page plays it sentenc
   });
   await page.reload();
   await recorder.share();
-  await page.locator('#btnRecMenu').click();
-  await page.getByRole('menuitemcheckbox', { name: 'Read replies aloud' }).click();
-  await page.keyboard.press('Escape');
+  await page.locator('#hdVoice').click();   // Read aloud, in the conversation header
   rec.cli(['--reply', 'First sentence here. And a second one, a bit longer.']);
   await expect.poll(() => page.evaluate(() => (window as any).__played.length), { timeout: 20_000 }).toBe(2);
   expect(await page.evaluate(() => (window as any).__macSaid.length)).toBe(0);

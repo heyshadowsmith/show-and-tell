@@ -16,7 +16,7 @@ test.describe('recording', () => {
     await recorder.share();
     await expect(page.locator('#stage')).toHaveAttribute('data-shared', '');
     await expect(page.locator('#empty')).toBeHidden();
-    await expect(page.locator('#btnRecMenu')).toBeVisible();
+    await expect(page.locator('#hdCam')).toBeVisible();
     await expect(page.locator('#msgInput')).toBeVisible();
     await expect(recorder.button('btnStop')).toBeHidden();
     await expect(recorder.button('btnDiscard')).toBeHidden();

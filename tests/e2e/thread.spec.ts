@@ -237,9 +237,7 @@ test('read replies aloud: Voice in Record ▾ speaks new replies (prose only), c
   });
   await page.reload();
   await recorder.share();
-  await page.locator('#btnRecMenu').click();
-  await page.getByRole('menuitemcheckbox', { name: 'Read replies aloud' }).click();
-  await page.keyboard.press('Escape');
+  await page.locator('#hdVoice').click();   // Read aloud, in the conversation header
 
   rec.cli(['--reply', '**Fixed** the `padding` in [the sidebar](http://x).\n\n```css\n.a{}\n```\n\n- one\n- two']);
   await expect(page.locator('.st-say')).toBeVisible();
