@@ -214,3 +214,15 @@ test('Code is syntax-coloured: by lang, by file name, or guessed from the code',
   await expect(color(2, 'button')).toHaveCSS('color', 'rgb(196, 241, 65)');       // markup, guessed: tag
   await expect(color(2, 'id')).toHaveCSS('color', 'rgb(255, 178, 56)');           // attribute: orange
 });
+
+test('page themes: a theme recolours every accent; spectrum gives each option its own', async ({ recorder, page }) => {
+  await recorder.share();
+  recorder.showCanvas(writePage(scratch(), 'root = Board("Warm", "", [Option("A", "One", "", [], "a")], "ember")\n', 't.oui'), 'Warm');
+  await expect(page.locator('#openuiCanvas [data-pick]')).toHaveCSS('background-color', 'rgb(255, 138, 61)');   // ember
+  recorder.showCanvas(writePage(scratch(), 'root = Board("Mixed", "", [Grid(3, [a, b, c])], "spectrum")\na = Option("A", "One", "", [], "a")\nb = Option("B", "Two", "", [], "b")\nc = Option("C", "Three", "", [], "c", "rose")\n', 's.oui'), 'Mixed');
+  const picks = page.locator('#openuiCanvas [data-pick]');
+  await expect(picks).toHaveCount(3);
+  await expect(picks.nth(0)).toHaveCSS('background-color', 'rgb(196, 241, 65)');   // A: lime
+  await expect(picks.nth(1)).toHaveCSS('background-color', 'rgb(46, 232, 255)');   // B: ocean
+  await expect(picks.nth(2)).toHaveCSS('background-color', 'rgb(255, 106, 213)');  // C asked for rose
+});

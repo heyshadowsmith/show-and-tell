@@ -244,7 +244,10 @@ the user's scroll, so there's no need to show it again. Write a new file only fo
 OpenUI Lang instead of HTML: a file ending in `.oui`, one statement per line, using the Show &
 Tell components (Board, Grid, Option, Pick, Recommendation, Window, Pane, Block, Ring, Plan, Code,
 Html…). `references/openui.md` has every component and its arguments: read it before the first
-one. Write `root = Board(...)` first, show it with `--canvas FILE.oui` straight away, then append
+one. Give pages some color: `Board(title, subtitle, children, theme)` takes a theme that suits the
+topic (`ember` for warm or urgent, `ocean` for data and calm, `orchid` for ideas, `rose`, `sun`,
+`mint`; lime is the default), and `"spectrum"` gives each lettered option card its own accent so
+sets of options are easy to tell apart. One Option can ask for its own with its last argument. Write `root = Board(...)` first, show it with `--canvas FILE.oui` straight away, then append
 statements; they render natively in the stage as each line lands, and later edits apply in place.
 Use an HTML page (below) when the layout is truly free-form.
 **Start from a template** in `references/templates/` (options, wireframes, plan, compare,

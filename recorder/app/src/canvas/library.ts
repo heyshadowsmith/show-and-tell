@@ -38,7 +38,10 @@ const PickButton = vueComponent({
   },
 });
 
-const Board = view('Board', (p) => h('div', { class: 'st-board min-h-full bg-bg text-ink px-[34px] pt-[30px] pb-12 font-sans' }, [
+// Page themes (styles/main.css): the page's accent (every lime part) takes the theme's colour;
+// "spectrum" keeps lime for the page and gives each option card its own accent, by its tag.
+const Board = view('Board', (p) => h('div', { class: 'st-board min-h-full bg-bg text-ink px-[34px] pt-[30px] pb-12 font-sans', 'data-theme': p.theme || undefined }, [
+  h('i', { class: 'st-board-bar', 'aria-hidden': 'true' }),
   p.title && h('h1', { class: 'text-[23px] font-bold leading-tight mb-1.5' }, p.title),
   p.subtitle && h('p', { class: 'text-muted mb-6 max-w-[95ch]' }, p.subtitle),
   h('div', { class: 'flex flex-col gap-5' }, [node(p.children)]),
@@ -47,7 +50,8 @@ const Grid = view('Grid', (p) => h('div', {
   class: 'grid gap-5', style: { gridTemplateColumns: `repeat(${Math.max(1, Math.min(p.columns || 3, 6))}, minmax(0, 1fr))` },
 }, [node(p.children)]));
 const Row = view('Row', (p) => h('div', { class: cx('flex flex-wrap items-center', p.gap === 'tight' ? 'gap-1.5' : 'gap-3') }, [node(p.children)]));
-const Option = view('Option', (p) => h('section', { class: 'st-option st-in flex flex-col gap-2.5 rounded-[14px] border border-line bg-panel p-4 min-w-0' }, [
+const Option = view('Option', (p) => h('section', { class: 'st-option st-in flex flex-col gap-2.5 rounded-[14px] border border-line bg-panel p-4 min-w-0',
+  'data-tag': p.tag ? String(p.tag).trim().slice(0, 2).toUpperCase() : undefined, 'data-accent': p.accent || undefined }, [
   h('div', { class: 'flex items-baseline gap-2.5' }, [
     p.tag && h('span', { class: 'rounded-md bg-lime px-2 py-0.5 font-mono text-[13px] font-extrabold text-bg' }, p.tag),
     h('h2', { class: 'm-0 text-[17px] font-bold' }, p.title),
@@ -111,7 +115,7 @@ const Code = view('Code', (p) => {
   return h('div', { class: 'overflow-hidden rounded-xl border border-line bg-[#0f1218]' }, [
     p.file && h('div', { class: 'border-b border-line px-3 py-1.5 font-mono text-xs text-muted' }, p.file),
     h('pre', { class: 'st-code m-0 overflow-auto px-3 py-2.5 font-mono text-[12.5px] leading-relaxed text-[#f4f6f8]' }, lines.map((_, i) =>
-      h('div', { class: cx('-mx-3 px-3', (p.highlight || []).includes(i + (p.start || 1)) && 'bg-lime/10 shadow-[inset_2px_0_0_#c4f141]') }, [
+      h('div', { class: cx('-mx-3 px-3', (p.highlight || []).includes(i + (p.start || 1)) && 'bg-lime/10 shadow-[inset_2px_0_0_var(--color-lime)]') }, [
         h('span', { class: 'mr-4 inline-block w-8 select-none text-right text-muted/60' }, String(i + (p.start || 1))),
         ...(lines[i] ? toks[i].map(([c, t]) => (c ? h('span', { class: TOK_CLASS[c] || '' }, t) : t)) : [' ']),
       ]))),
@@ -127,10 +131,10 @@ const Html = view('Html', (p) => h('iframe', {
 export const library = createLibrary({
   root: 'Board',
   components: [
-    defineComponent({ name: 'Board', description: 'The whole page: a title, an optional subtitle, then its parts in a column', props: z.object({ title: z.string(), subtitle: z.string().optional(), children: kids }), component: Board }),
+    defineComponent({ name: 'Board', description: 'The whole page: a title, an optional subtitle, then its parts in a column. theme sets its accent colour (lime default, ember, ocean, orchid, rose, sun, mint); spectrum gives each option card its own accent', props: z.object({ title: z.string(), subtitle: z.string().optional(), children: kids, theme: z.enum(['lime', 'ember', 'ocean', 'orchid', 'rose', 'sun', 'mint', 'spectrum']).optional() }), component: Board }),
     defineComponent({ name: 'Grid', description: 'Parts side by side in equal columns (2–6), e.g. options to compare', props: z.object({ columns: z.number().optional(), children: kids }), component: Grid }),
     defineComponent({ name: 'Row', description: 'A wrapping row of small parts, e.g. chips or buttons', props: z.object({ children: kids, gap: z.enum(['tight', 'normal']).optional() }), component: Row }),
-    defineComponent({ name: 'Option', description: 'One option card: a letter tag, a title, a one-line vibe, its content, and a Pick button that sends `pick` as the user\'s choice', props: z.object({ tag: z.string().optional(), title: z.string(), vibe: z.string().optional(), children: kids, pick: z.string().optional() }), component: Option }),
+    defineComponent({ name: 'Option', description: 'One option card: a letter tag, a title, a one-line vibe, its content, and a Pick button that sends `pick` as the user\'s choice; accent gives it its own colour', props: z.object({ tag: z.string().optional(), title: z.string(), vibe: z.string().optional(), children: kids, pick: z.string().optional(), accent: z.enum(['lime', 'ember', 'ocean', 'orchid', 'rose', 'sun', 'mint']).optional() }), component: Option }),
     defineComponent({ name: 'Text', description: 'A paragraph; tone strong or accent stands out', props: z.object({ text: z.string(), tone: z.enum(['muted', 'strong', 'accent']).optional() }), component: Text }),
     defineComponent({ name: 'Heading', description: 'A small heading', props: z.object({ text: z.string() }), component: Heading }),
     defineComponent({ name: 'List', description: 'A bulleted (or numbered) list of short items', props: z.object({ items: z.array(z.string()), ordered: z.boolean().optional() }), component: List }),
