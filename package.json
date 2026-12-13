@@ -1,0 +1,13 @@
+{
+  "name": "show-and-tell",
+  "private": true,
+  "description": "End-to-end tests for the show-and-tell skill (Playwright). The skill itself needs no Node.",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:report": "playwright show-report tests/e2e/.report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}
