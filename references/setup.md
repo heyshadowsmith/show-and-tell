@@ -9,6 +9,13 @@
 `scripts/setup.sh` creates `~/.show-and-tell/venv` with `faster-whisper` and `numpy`.
 Whisper models are cached by Hugging Face in `~/.cache/huggingface/`.
 
+On macOS with Homebrew it also installs **whisper.cpp** (`brew install whisper-cpp`) and downloads
+its base model to `~/.show-and-tell/models/ggml-base.bin`. Then each video conversation runs a
+`whisper-server` with the model loaded on the GPU, and clips are transcribed *while you talk*
+(up to each pause), so only the last few seconds are left when you hit Send. For another model
+size, put `ggml-<size>.bin` in that folder and start with `record.py -- --model <size>`. Without
+whisper.cpp, faster-whisper transcribes after Send, in a worker that keeps the model loaded.
+
 ## Common problems
 
 **The browser didn't open.** Copy the `http://localhost:<port>/` URL the script printed

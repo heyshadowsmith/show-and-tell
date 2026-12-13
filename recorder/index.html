@@ -145,8 +145,42 @@
   .controls.dock ui-button:has(> [hidden]) { display: none; }
   .controls.dock [data-slot="button"] { width: 100%; justify-content: center; height: 2.9rem; }
   /* Camera toggle: a square icon button that turns lime when your webcam is on. */
-  .controls.dock #btnChange [data-slot="button"], .controls.dock #btnCam [data-slot="button"], .controls.dock #btnTake [data-slot="button"], .controls.dock #btnHands [data-slot="button"] { padding: 0; width: 2.9rem; min-width: 2.9rem; flex: 0 0 2.9rem; }  /* squares, never squeezed */
-  #btnChange svg, #btnCam svg, #btnTake svg, #btnHands svg { width: 20px; height: 20px; }
+  .controls.dock #btnChange [data-slot="button"], .controls.dock #btnCam [data-slot="button"], .controls.dock #btnTake [data-slot="button"], .controls.dock #btnHands [data-slot="button"], .controls.dock #btnSketch [data-slot="button"] { padding: 0; width: 2.9rem; min-width: 2.9rem; flex: 0 0 2.9rem; }  /* squares, never squeezed */
+  #btnChange svg, #btnCam svg, #btnTake svg, #btnHands svg, #btnSketch svg { width: 20px; height: 20px; }
+  #btnSketch button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
+  /* Record ▾: the set-up (screen, camera source, hands-free, demo) moves into the ▾ menu. The old
+     buttons stay in the page (the menu clicks them); hands-free or a demo that's ON stays in the bar. */
+  .controls.dock > #btnChange, .controls.dock > #btnCamPick, .controls.dock > #btnCam,  /* the camera is in ▾ too: switch + source */
+  .controls.dock > #btnHands:has(> button[aria-pressed="false"]), .controls.dock > #btnTake:has(> button[aria-pressed="false"]) { display: none !important; }
+  .controls.dock:has(> #btnRecMenu:not([hidden])) #btnStart [data-slot="button"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .rec-caret { flex: 0 0 2.2rem; height: 2.9rem; margin-left: -8px; display: grid; place-items: center; border: 0; padding: 0; cursor: pointer;
+               border-radius: 0 10px 10px 0; background: var(--ui-primary); color: #0b0d12; box-shadow: inset 1px 0 0 rgba(0,0,0,.28); }
+  .rec-caret[hidden] { display: none; }
+  .rec-caret:hover { filter: brightness(.95); }
+  .rec-caret svg { width: 16px; height: 16px; transition: transform .15s; }
+  .rec-caret[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .rec-menu button.row { display: flex; align-items: center; gap: 10px; }
+  .rec-menu .row .v { margin-left: auto; padding-left: 12px; color: var(--ui-muted-foreground); font-weight: 400; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rec-menu .sw { margin-left: auto; width: 30px; height: 17px; border-radius: 99px; background: var(--ui-muted); position: relative; flex: none; }
+  .rec-menu .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ui-foreground); transition: left .15s; }
+  .rec-menu .sw[data-on] { background: var(--ui-primary); } .rec-menu .sw[data-on]::after { left: 15px; background: #0b0d12; }
+  /* ^ beside the camera: choose the source (iPhone via Continuity Camera, the Mac's camera, USB). */
+  .controls.dock #btnCamPick [data-slot="button"] { padding: 0; width: 1.5rem; min-width: 1.5rem; flex: 0 0 1.5rem; margin-left: -6px; }
+  #btnCamPick svg { width: 14px; height: 14px; transition: transform .15s; }
+  #btnCamPick button[aria-expanded="true"] { color: var(--ui-primary); }
+  #btnCamPick button[aria-expanded="true"] svg { transform: rotate(180deg); }
+  aside { position: relative; }
+  .cam-menu { position: absolute; left: 14px; right: 14px; bottom: calc(var(--dock-h, 128px) + 6px); z-index: 30; padding: 6px; border-radius: 12px;
+              background: var(--panel-2); border: 1px solid var(--ui-border); box-shadow: 0 16px 40px rgba(0,0,0,.5); animation: fade-up .18s var(--ease-out) both; }
+  .cam-menu[hidden] { display: none; }
+  .cam-menu .hd { padding: 6px 10px 4px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-muted-foreground); }
+  .cam-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px; background: none;
+                     color: var(--ui-foreground); font: 500 14px var(--ui-font-sans); text-align: left; cursor: pointer; }
+  .cam-menu button:hover, .cam-menu button:focus-visible { background: var(--ui-muted); outline: none; }
+  .cam-menu button svg { width: 16px; height: 16px; flex: none; color: var(--ui-muted-foreground); }
+  .cam-menu button small { color: var(--ui-muted-foreground); font-weight: 400; margin-left: 4px; }
+  .cam-menu button i { margin-left: auto; color: var(--ui-primary); font-style: normal; font-weight: 700; }
+  .cam-menu .tip { padding: 8px 10px 4px; font-size: 12.5px; line-height: 1.45; color: var(--ui-muted-foreground); border-top: 1px solid var(--ui-border); margin-top: 4px; }
   /* Hands-free: lime when on; its spark swells while it hears you. */
   #btnHands button[aria-pressed="true"] { color: var(--ui-primary); box-shadow: inset 0 0 0 1.5px var(--ui-primary); }
   #btnHands .hf-wave { transform-origin: 12px 12px; transition: transform .12s, opacity .12s; opacity: .55; }
@@ -157,7 +191,7 @@
   .controls.dock :is(#btnStart, #btnStop, #btnDiscard, #btnSetup) [data-slot="button"] { flex: 1 1 0; width: auto; min-width: 0; }
   /* Send takes Record's exact place and size (measured from Record into --rec-w); Discard gets the rest. */
   :root { --rec-w: 174px; }
-  .controls.dock #btnStop [data-slot="button"] { flex: 0 0 var(--rec-w); width: var(--rec-w); padding-inline: 1rem; gap: 8px; }
+  .controls.dock #btnStop [data-slot="button"] { flex: 0 0 auto; width: auto; min-width: var(--rec-w); padding-inline: 1rem; gap: 8px; white-space: nowrap; }  /* never narrower than Record, and always wide enough for icon + Send + timer */
   .composer { order: -1; flex: 1 0 100%; min-width: 0; display: flex; align-items: flex-end; gap: 8px; min-height: 2.9rem; padding: 6px 6px 6px 14px;
               border: 1px solid var(--ui-input); border-radius: 12px; background: var(--panel-2); transition: border-color .18s, box-shadow .18s; }
   .composer[hidden] { display: none; }
@@ -175,8 +209,31 @@
   /* Saved things: ☆ Save keeps the Canvas page; ⌘K opens the quick switcher. */
   .head-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
   .head-actions [hidden] { display: none; }
+  /* Canvas toolbar: draw on it, sketch, focus, beside Save. The old floating ✏︎/⤢ and the dock's Sketch hide;
+     the floating ⤢ comes back only in focus mode (the header is gone there) as the way out. */
+  .head-tools { display: flex; gap: 2px; align-items: center; padding-right: 6px; margin-right: 2px; }
+  .head-tools .ht { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; border-radius: 9px;
+                    background: none; color: var(--ui-muted-foreground); cursor: pointer; transition: color .15s, background .15s, border-color .15s; }
+  .head-tools .ht[hidden], .head-tools .ht.need-page { display: none; }
+  .wrap:has(.stage[data-view="canvas"] iframe#canvas[src]) .head-tools .ht.need-page:not([hidden]) { display: grid; }
+  .head-tools .ht:hover { color: var(--ui-foreground); background: var(--ui-muted); }
+  .head-tools .ht:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+  .head-tools .ht svg { width: 18px; height: 18px; }
+  /* named tooltip on hover/focus, under the button */
+  .head-tools .ht { position: relative; }
+  .head-tools .ht[data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: 50%; translate: -50% -3px; z-index: 70;
+    padding: 4px 9px; border-radius: 7px; background: #1c212b; border: 1px solid var(--ui-border); color: var(--ui-foreground);
+    font: 500 12px/1.3 var(--ui-font, ui-sans-serif, system-ui); white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity .12s, translate .12s; box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+  .head-tools .ht:last-child[data-tip]::after { left: auto; right: 0; translate: 0 -3px; }
+  .head-tools .ht:is(:hover, :focus-visible)[data-tip]::after { opacity: 1; translate: -50% 0; transition-delay: .25s; }
+  .head-tools .ht:last-child:is(:hover, :focus-visible)[data-tip]::after { translate: 0 0; }
+  body[data-marking="markup"] #hdMark, body[data-marking="sketch"] #hdSketch { color: var(--ui-primary); border-color: var(--ui-primary); }
+  #btnMark, .controls.dock > #btnSketch { display: none !important; }
+  body:not([data-focus]) #btnFull { display: none !important; }
   .tool-link { cursor: pointer; } .tool-link:hover b { color: var(--ui-primary); }
-  #btnSave[data-saved] { color: var(--ui-primary); border-color: var(--ui-primary); }
+  #btnSave[data-saved] { color: var(--ui-primary); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #btnSave[data-saved] svg { fill: currentColor; }
   .sw-kbd { font: 600 11px var(--ui-font-mono); border: 1px solid var(--ui-border); border-radius: 5px; padding: 0 5px; margin-left: 2px; color: var(--ui-muted-foreground); }
   .switcher { position: fixed; inset: 0; z-index: 60; display: none; align-items: flex-start; justify-content: center; padding-top: 14vh; background: rgb(0 0 0 / .55); backdrop-filter: blur(2px); }
@@ -223,6 +280,10 @@
   .cam-frame { position: relative; aspect-ratio: 16 / 10; animation: fade-up .35s var(--ease-out) both; }
   .cam-tile video { position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); object-fit: cover;
                     border-radius: 8px; transform: scaleX(-1); background: var(--panel-2); }
+  /* The iPhone (Continuity Camera) arrives as Motion JPEG from the camera bridge: not mirrored. */
+  .cam-tile img#camPhone { position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); object-fit: cover;
+                           border-radius: 8px; background: var(--panel-2); }
+  .cam-tile img#camPhone[hidden], .cam-tile[data-phone] video { display: none; }
   .cam-tile .k { position: absolute; width: 30px; height: 30px; border: 0 solid var(--ui-primary); --w: 3.5px; }
   .cam-tile .tl { top: 0; left: 0; border-top-width: var(--w); border-left-width: var(--w); border-top-left-radius: 9px; }
   .cam-tile .tr { top: 0; right: 0; border-top-width: var(--w); border-right-width: var(--w); border-top-right-radius: 9px; }
@@ -297,6 +358,12 @@
   .claude .bubble { background: var(--panel-2); border: 1px solid var(--ui-border); border-bottom-left-radius: 4px; }
   .claude .bubble > :first-child { margin-top: 0; } .claude .bubble > :last-child { margin-bottom: 0; }
   .claude .bubble p, .claude .bubble ul, .claude .bubble ol, .claude .bubble pre { margin: 0 0 10px; }
+  /* Tables in replies: compact, with a header row and hairlines; they scroll sideways if wide. */
+  .bubble .table { overflow-x: auto; margin: 0 0 10px; border: 1px solid var(--ui-border); border-radius: 8px; }
+  .bubble table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .bubble th, .bubble td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--ui-border); vertical-align: top; }
+  .bubble th { font-weight: 600; color: var(--ui-muted-foreground); background: color-mix(in oklab, var(--ui-muted) 50%, transparent); white-space: nowrap; }
+  .bubble tr:last-child td { border-bottom: 0; }
   .claude .bubble ul, .claude .bubble ol { padding-left: 20px; }
   .claude .bubble h4 { margin: 12px 0 6px; font-size: 14.5px; }
   .claude .bubble a { color: var(--ui-primary); }
@@ -414,7 +481,7 @@
   .codeblock .copy { opacity: .55; }
   .codeblock:hover .copy, .copy:focus-visible, .copy[data-done] { opacity: 1; }
   /* Listening: the presence dot breathes, slowly. */
-  .presence[data-on] i { animation: breathe 2.6s ease-in-out infinite; }
+  .presence[data-on] i { animation: breathe 2.6s ease-in-out 2; }  /* breathes twice when it connects, then rests */
   @keyframes breathe { 50% { box-shadow: 0 0 0 5px color-mix(in oklab, var(--ui-primary) 8%, transparent); } }
   /* Clips: the thumbnail and the playable video fade in as they arrive. */
   .clip .media img, .clip .media video, .demo-clip video { animation: fade-in .45s var(--ease-out) both; }
@@ -429,8 +496,8 @@
   /* The empty chat shows the logo, with its bars gently "talking" to invite a clip. */
   .welcome-logo { width: 46px; height: 46px; overflow: visible; }
   .welcome-logo .lc { fill: none; stroke: var(--ui-primary); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
-                     transform-origin: 16px 16px; animation: corners 2.4s ease-in-out infinite; }
-  .welcome-logo .lb { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: talk 1.8s ease-in-out infinite; }
+                     transform-origin: 16px 16px; animation: corners 2.4s ease-in-out 2; }
+  .welcome-logo .lb { fill: var(--ui-primary); transform-box: fill-box; transform-origin: center; animation: talk 1.8s ease-in-out 3; }
   .welcome-logo .b1 { animation-delay: -.6s; } .welcome-logo .b3 { animation-delay: -1.1s; }
   /* Empty Canvas: an invitation, not a blank. */
   .stage #canvasEmpty { gap: 14px; max-width: 800px; }
@@ -498,7 +565,23 @@
   .stage[data-view="canvas"]:has(iframe#canvas[src]) .fs-btn { display: grid; }
   .stage:hover .fs-btn, .fs-btn:focus-visible { opacity: 1; }
   .fs-btn:hover { color: var(--ui-primary); border-color: var(--ui-primary); }
-  .stage:has(iframe#canvas[src]) .canvas-tabs { right: 64px; }  /* make room for the button */
+  .stage:has(iframe#canvas[src]) .canvas-tabs { right: 110px; }  /* make room for the buttons */
+  /* ✏︎ Draw: a see-through Quickdraw layer over the Canvas, for marking up what's there. */
+  .fs-btn.mark-btn { right: 64px; }
+  body[data-marking="markup"] .mark-btn { opacity: 1; color: var(--ui-primary); border-color: var(--ui-primary); }
+  .mark-layer { position: absolute; inset: 0; z-index: 5; display: none; }
+  body[data-marking="markup"] #markLayer, body[data-marking="sketch"] #sketchLayer { display: block; }
+  #markLayer .qd-root, #markLayer.qd-root { background: transparent !important; }
+  .mark-bar { position: absolute; top: 10px; left: 0; right: 0; margin: 0 auto; width: max-content; z-index: 7; display: none;  /* centred, clear of the page's heading */ gap: 8px; align-items: center; padding: 6px;
+              border-radius: 12px; background: rgba(11,13,18,.86); border: 1px solid var(--ui-border); backdrop-filter: blur(8px);
+              animation: fade-up .2s var(--ease-out) both; }
+  body[data-marking] .mark-bar { display: flex; }
+  .mark-bar button { height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--ui-border); background: transparent;
+                     color: var(--ui-foreground); font: 600 13px var(--ui-font-sans); cursor: pointer; }
+  .mark-bar button:hover { border-color: var(--ui-foreground); }
+  .mark-bar button.go { background: var(--ui-primary); color: #0b0d12; border-color: transparent; }
+  body[data-mark-shot] :is(.mark-bar, .fs-btn, .canvas-tabs, .qd-ui) { visibility: hidden !important; }
+  .mark-bar span { padding: 0 6px; color: var(--ui-muted-foreground); font-size: 12.5px; }
   /* Focus mode (the fullscreen button): the whole page goes fullscreen, the Canvas fills it, and the
      conversation shrinks to just the Record button, bottom right (Send / Discard while a clip records). */
   body[data-focus] { grid-template-columns: minmax(0, 1fr); }
@@ -507,9 +590,10 @@
                            border: 0; background: transparent; animation: fade-up .3s var(--ease-out) both; }
   body[data-focus] aside > :not(.controls.dock) { display: none !important; }
   body[data-focus] .controls.dock { border-top: 0; padding: 0; flex-wrap: nowrap; }
-  body[data-focus] .controls.dock > :is(#btnChange, #btnCam, #btnTake, #btnHands, .composer) { display: none !important; }
+  body[data-focus] .controls.dock > :is(#btnChange, #btnCam, #btnCamPick, #btnTake, #btnHands, #btnSketch, #btnRecMenu, .composer) { display: none !important; }
   body[data-focus] .controls.dock [data-slot="button"] { min-width: 9rem; box-shadow: 0 12px 34px rgba(0,0,0,.55); }
-  body[data-focus] .controls.dock :is(#btnStart, #btnStop, #btnSetup) [data-slot="button"] { flex: 0 0 var(--rec-w); width: var(--rec-w); }
+  body[data-focus] .controls.dock :is(#btnStart, #btnSetup) [data-slot="button"] { flex: 0 0 var(--rec-w); width: var(--rec-w); }
+  body[data-focus] .controls.dock #btnStop [data-slot="button"] { flex: 0 0 auto; width: auto; min-width: var(--rec-w); }
   /* Over the Canvas, Discard needs its own solid background: the same dark chip the floating overlay
      draws, so the page button and the overlay's copy look identical when the overlay hides or moves. */
   body[data-focus] #btnDiscard [data-slot="button"][data-variant="ghost"] { background: rgb(26 26 26 / .94); border: 1px solid rgb(255 255 255 / .14);
@@ -533,7 +617,12 @@
   <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0b0d12"/><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6" fill="none" stroke="#c4f141" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><g fill="#c4f141"><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></g><circle class="lrec" cx="16" cy="16" r="5"/><rect class="lscan" x="9" y="9" width="14" height="2.4" rx="1.2"/></svg>Show &amp; Tell</h1>
   <span class="take-pill" id="takePill" title="Recording a demo"><i></i>Demo <span id="takeTime">00:00</span></span>
   <div class="head-actions">
-    <button type="button" class="clear-btn" id="btnSave" hidden title="Keep what's on the Canvas, to open again any time (⌘K)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg><span id="saveLabel">Save</span></button>
+    <div class="head-tools" role="toolbar" aria-label="Canvas tools">
+      <button type="button" class="ht need-page" id="hdMark" data-tip="Draw on the Canvas" aria-label="Draw on the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+      <button type="button" class="ht" id="hdSketch" data-tip="Sketch" aria-label="Sketch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15c2-4 4-5 5-3s3 1 5-3"/></svg></button>
+      <button type="button" class="ht need-page" id="hdFull" data-tip="Focus mode" aria-label="Focus mode"><svg class="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      <button type="button" class="ht" id="btnSave" hidden aria-label="Save" data-tip="Save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg><span id="saveLabel" class="sr-only">Save</span></button>
+    </div>
   </div>
   </div>
   <div class="stage" id="stage" data-view="canvas">
@@ -544,6 +633,15 @@
     <video id="screen" autoplay muted playsinline></video>
     <iframe id="canvas" title="Canvas" sandbox="allow-scripts allow-popups"></iframe>
     <div class="canvas-tabs" id="canvasTabs" role="tablist" aria-label="Canvas view"><button type="button" role="tab" data-tab="preview" aria-selected="true">Preview</button><button type="button" role="tab" data-tab="code" aria-selected="false">Code</button></div>
+    <div class="mark-layer" id="markLayer"></div>
+    <div class="mark-layer sketch-layer" id="sketchLayer"></div>
+    <div class="mark-bar" id="markBar" role="toolbar" aria-label="Drawing on the Canvas">
+      <button type="button" class="go" id="markSend" title="Send it (⌘Enter). Text in the message box goes with it">Send drawing</button>
+      <button type="button" id="markClear" title="Erase everything you drew">Clear</button>
+      <button type="button" id="markDone" title="Stop drawing (Esc)">Done</button>
+      <span id="markHint">Draw on the page, then send</span>
+    </div>
+    <button type="button" class="fs-btn mark-btn" id="btnMark" title="Draw on the Canvas: circle, point and add notes, then send" aria-label="Draw on the Canvas" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
     <button type="button" class="fs-btn" id="btnFull" title="Focus mode: Canvas fullscreen, just the Record button" aria-label="Focus mode"><svg class="i-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><svg class="i-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
     <div class="maker canvas-maker">Made by <a href="https://shadowsmith.com" target="_blank" rel="noopener">Shadow Smith</a> with only his spacebar and voice.</div>
     <div class="field" id="field" aria-hidden="true"><canvas></canvas></div>
@@ -576,6 +674,8 @@
 </main>
 
 <aside aria-label="Conversation">
+  <div class="cam-menu" id="camMenu" role="menu" aria-label="Camera source" hidden></div>
+  <div class="cam-menu rec-menu" id="recMenu" role="menu" aria-label="Recording set-up" hidden></div>
   <div class="chat-head">
     <div>
       <h2>Conversation</h2>
@@ -583,13 +683,13 @@
     </div>
     <button type="button" class="clear-btn" id="btnClear" title="Empty the conversation and the Canvas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg><span id="clearLabel">Clear</span></button>
   </div>
-  <div class="cam-tile" id="camTile"><div class="cam-frame"><video id="camPreview" muted playsinline autoplay aria-label="Your camera"></video><i class="k tl"></i><i class="k tr"></i><i class="k br"></i><i class="k bl"></i></div></div>
+  <div class="cam-tile" id="camTile"><div class="cam-frame"><img id="camPhone" alt="Your iPhone camera" hidden><video id="camPreview" muted playsinline autoplay aria-label="Your camera"></video><i class="k tl"></i><i class="k tr"></i><i class="k br"></i><i class="k bl"></i></div></div>
   <div class="thread" id="thread" aria-live="polite">
     <div class="welcome" id="welcome">
       <svg class="welcome-logo" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="13" width="2.4" height="6" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="12" width="2.4" height="8" rx="1.2"/></svg>
       <h3>Your conversation lands here</h3>
       <ol class="how">
-        <li><span>1</span><div><span><b>Record</b> a clip</span><small><kbd>⌥</kbd><kbd>R</kbd> from any app</small></div></li>
+        <li><span>1</span><div><span><b>Record</b> a clip</span><small><kbd>⌥</kbd><kbd>Space</kbd> from any app</small></div></li>
         <li><span>2</span><div><span><b>Point</b> and talk</span><small>"make <i>this</i> bigger"</small></div></li>
         <li><span>3</span><div><span><b>Send</b>, and get a reply</span><small>and see it on the Canvas</small></div></li>
       </ol>
@@ -597,7 +697,7 @@
       <ul class="tools-grid">
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 4 7 17 2.5-7.5L21 11z"/></svg><div><b>Point and ask</b><small>Click or hold still and say "this"</small></div></li>
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg><div><b>Draw on screen</b><small><kbd>⌥</kbd><kbd>D</kbd> to circle or underline</small></div></li>
-        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg><div><b>Send from anywhere</b><small><kbd>⌥</kbd><kbd>R</kbd> in any app</small></div></li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg><div><b>Send from anywhere</b><small><kbd>⌥</kbd><kbd>Space</kbd> or <kbd>⌥</kbd><kbd>R</kbd> in any app</small></div></li>
       </ul>
       <p class="how-sub">Anytime</p>
       <ul class="tools-grid">
@@ -617,8 +717,14 @@
       <ui-button id="btnCam"><button data-variant="ghost" hidden aria-pressed="false" title="Camera: put your face in the clip" aria-label="Camera">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>
         </button></ui-button>
+      <ui-button id="btnCamPick"><button data-variant="ghost" hidden title="Choose the camera: your iPhone, the Mac's camera, or another" aria-label="Choose camera" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+        </button></ui-button>
       <ui-button id="btnTake"><button data-variant="ghost" hidden aria-pressed="false" title="Demo: one long recording that keeps going while you send clips" aria-label="Record a demo">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/></svg>
+        </button></ui-button>
+      <ui-button id="btnSketch"><button data-variant="ghost" hidden aria-pressed="false" title="Sketch: a blank whiteboard to draw an idea, layout or flow, then send it" aria-label="Sketch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15c2-4 4-5 5-3s3 1 5-3"/></svg>
         </button></ui-button>
       <ui-button id="btnHands"><button data-variant="ghost" hidden aria-pressed="false" title="Hands-free (autopilot): clips start by themselves and send when you pause" aria-label="Hands-free">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/><path class="hf-wave" d="M12 8.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="currentColor"/></svg>
@@ -633,6 +739,8 @@
       <ui-button id="btnStart"><button data-variant="solid" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>
         <span id="startLabel">Record</span></button></ui-button>
+      <button type="button" class="rec-caret" id="btnRecMenu" hidden title="Recording set-up: screen, camera, hands-free, demo" aria-label="Recording set-up" aria-haspopup="menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       <ui-button id="btnStop"><button data-variant="solid" hidden>
         <svg class="send-mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="2.6" d="M5 11V5h6M21 5h6v6M27 21v6h-6M11 27H5v-6"/><g transform="translate(8.2 8.6) scale(.64)" stroke-width="3"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></g></svg>
         Send<span class="rec-time"><i></i><span id="timer">00:00</span></span></button></ui-button>
@@ -648,8 +756,24 @@ let screenStream = null, micStream = null, camStream = null;
 let clip = null;     // the clip being recorded: { id, recorders, uploads, failed, discarded }
 let busy = false, startedAt = 0, tick = null, ended = false;
 
+// Energy: the shared screen is captured at most 1920 wide (screenshots are 1600 at most anyway),
+// and only trickles at 1 frame a second while nothing records. A clip raises it to 15, a demo
+// take to 30, and it drops back as soon as they stop. Capturing a Retina screen at 30 fps all
+// conversation long cost about half a CPU core even when idle.
+const CAPTURE_FPS = { idle: 1, clip: 15, take: 30 };
+function captureConstraints(fps) { return { width: { max: 1920 }, height: { max: 1920 }, frameRate: { max: fps } }; }
+async function syncCapture() {
+  const track = screenStream && screenStream.getVideoTracks()[0];
+  if (!track) return;
+  const fps = take ? CAPTURE_FPS.take : clip ? CAPTURE_FPS.clip : CAPTURE_FPS.idle;
+  if (track._fps === fps) return;
+  track._fps = fps;
+  await track.applyConstraints(captureConstraints(fps)).catch(() => {});
+}
+
 function pickMime() {
-  const types = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+  // H.264 first: Chrome encodes it with the Mac's hardware encoder. VP9/VP8 are software only.
+  const types = ['video/webm;codecs=h264', 'video/webm;codecs=avc1', 'video/mp4;codecs=avc1', 'video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
   return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
 }
 function audioMime() {
@@ -663,11 +787,16 @@ const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric'
 function setStep(n) {
   inner('btnSetup').hidden = n !== 1;
   inner('btnStart').hidden = n !== 2;
+  $('btnRecMenu').hidden = n !== 2;
+  if (n !== 2 && typeof closeRecMenu === 'function') closeRecMenu();
   $('composer').hidden = n === 3;  // type any time you're not recording
   inner('btnStop').hidden = n !== 3;
   inner('btnChange').hidden = n !== 2;
   inner('btnDiscard').hidden = n !== 3;
   inner('btnCam').hidden = n !== 2;
+  inner('btnCamPick').hidden = n !== 2;
+  inner('btnSketch').hidden = n === 3;  // not while a clip records
+  $('hdSketch').hidden = n === 3;
   inner('btnTake').hidden = n !== 2;
   // While hands-free is recording, its toggle stays so you can turn it off without sending.
   inner('btnHands').hidden = !(n === 2 || (n === 3 && handsFree));
@@ -726,7 +855,7 @@ async function setup(auto) {
   alertMsg('');
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: 30, displaySurface: 'monitor', cursor: 'always' }, audio: false, systemAudio: 'exclude',
+      video: { ...captureConstraints(CAPTURE_FPS.idle), displaySurface: 'monitor', cursor: 'always' }, audio: false, systemAudio: 'exclude',
       selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include',
     });
   } catch (e) {
@@ -740,7 +869,7 @@ async function setup(auto) {
       alertMsg('The microphone was blocked.', e.message + '. You can still record the screen.');
     }
   }
-  $('screen').srcObject = screenStream;
+  syncCapture();
   $('empty').style.display = 'none';
   {  // remember what's shared, so it's picked automatically next time
     const t = screenStream.getVideoTracks()[0], st = t.getSettings();
@@ -803,12 +932,15 @@ async function start(quiet) {
   catch (e) { busy = false; setStep(2); alertMsg('Could not reach the assistant.', 'Is the conversation still running?'); return; }
   const surface = screenStream.getVideoTracks()[0].getSettings().displaySurface || '';
   const c = clip = { id, recorders: [], uploads: {}, failed: false, discarded: false, surface };
+  await syncCapture();
   makeRecorder(c, 'screen', screenStream, pickMime());
   if (micStream) makeRecorder(c, 'mic', micStream, audioMime());
+  // The Mac's camera, if it's on, is recorded in full too (the iPhone's feed is saved by the server).
+  if (camStream) makeRecorder(c, 'camera', camStream, pickMime());
   c.recorders.forEach((r) => r.start(1000)); // 1 s chunks are streamed to disk as you record
   startedAt = Date.now();
   c.t0 = startedAt / 1000; // lines up the overlay's clicks and drawings with the video
-  if (overlay && !quiet) toast('Recording. ⌥D draws on screen, ⌥R sends');
+  if (overlay && !quiet) toast('Recording. ⌥Space sends, ⌥D draws on screen');
   // The overlay frames the whole screen in red; without it, frame this window instead.
   document.body.toggleAttribute('data-rec-window', !overlay);
   $('timer').textContent = '00:00';
@@ -840,36 +972,149 @@ new ResizeObserver(() => reportDock()).observe(document.querySelector('aside'));
 
 // The camera: off by default. On, your webcam shows in a bubble so you can frame yourself, and
 // every clip you record gets you in a round bubble, bottom left, ready to download as a demo.
+// Your iPhone is used when it's nearby (Continuity Camera, through the camera bridge, since Chrome
+// doesn't list it); otherwise the Mac's own camera.
+let camPhone = false;
+const CAM_HDR = { method: 'POST', headers: { 'X-Show-And-Tell': '1' } };
+// The source picked with ^: 'iphone', one of Chrome's cameras (its deviceId), or none (automatic).
+const camChoice = () => localStorage.getItem('st-cam-src');
+async function camOn(chromeToo = true) {
+  const choice = camChoice();
+  if (choice && choice !== 'iphone') return chromeToo && (await openCam(choice)) ? 'on' : null;
+  // Connecting to the iPhone takes a few seconds; say so if it's slow.
+  const slow = setTimeout(() => toast('Connecting to your iPhone…'), 600);
+  const r = await fetch('/api/camera/start', CAM_HDR).then((x) => x.json()).catch(() => ({ none: 'unreachable' }));
+  clearTimeout(slow);
+  if (!r.url && choice === 'iphone') toast('Your iPhone isn’t nearby. Using the Mac’s camera');
+  if (r.url) {
+    const img = $('camPhone');
+    img.src = r.url + '?t=' + Date.now();
+    img.hidden = false; camPhone = true;
+    $('camTile').setAttribute('data-phone', ''); $('camTile').setAttribute('data-on', '');
+    return r.name || 'iPhone';
+  }
+  return chromeToo && (await openCam()) ? 'on' : null;
+}
+function camOff() {
+  if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; $('camPreview').srcObject = null; }
+  if (camPhone) { camPhone = false; $('camPhone').removeAttribute('src'); $('camPhone').hidden = true; fetch('/api/camera/stop', CAM_HDR).catch(() => {}); }
+  $('camTile').removeAttribute('data-on'); $('camTile').removeAttribute('data-phone');
+}
+// The iPhone went away (out of range, picked up): carry on with the Mac's camera.
+$('camPhone').addEventListener('error', async () => {
+  if (!camPhone) return;
+  camOff();
+  toast('The iPhone camera stopped. Using the Mac’s camera');
+  if (await openCam()) inner('btnCam').setAttribute('aria-pressed', 'true');
+  else { inner('btnCam').setAttribute('aria-pressed', 'false'); localStorage.removeItem('st-cam'); }
+});
+let camBusy = false;
 async function toggleCam() {
+  if (camBusy) return;  // still connecting: a second click would start it twice
+  camBusy = true;
+  try { await toggleCamNow(); } finally { camBusy = false; }
+}
+async function toggleCamNow() {
   const b = inner('btnCam');
-  if (camStream) {
-    camStream.getTracks().forEach((t) => t.stop()); camStream = null;
-    $('camPreview').srcObject = null; $('camTile').removeAttribute('data-on');
+  if (camStream || camPhone) {
+    camOff();
     b.setAttribute('aria-pressed', 'false'); toast('Camera off');
     localStorage.removeItem('st-cam');
     return;
   }
-  if (!(await openCam())) return;
-  b.setAttribute('aria-pressed', 'true'); toast('Camera on');
+  const on = await camOn();
+  if (!on) return;
+  b.setAttribute('aria-pressed', 'true'); toast(on === 'on' ? 'Camera on' : `Camera on: ${on}`);
   localStorage.setItem('st-cam', '1');
 }
 inner('btnCam').addEventListener('click', toggleCam);
 
-// Opens the default camera and shows it in the tile.
-async function openCam() {
+// ^: choose the camera source. Your iPhone comes through the camera bridge (Chrome can't list
+// Continuity Camera); the others are Chrome's own cameras.
+const CAM_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>';
+const PHONE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>';
+const camName = (l) => (l || 'Camera').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '');
+async function chromeCams() {
+  let cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  if (cams.length && !cams.some((d) => d.label)) {  // no names until Chrome may use the camera: ask once
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((t) => t.stop()); } catch { /* blocked */ }
+    cams = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+  }
+  return cams;
+}
+function closeCamMenu() { $('camMenu').hidden = true; inner('btnCamPick').setAttribute('aria-expanded', 'false'); }
+async function openCamMenu() {
+  const menu = $('camMenu');
+  if (!menu.hidden) return closeCamMenu();
+  menu.style.setProperty('--dock-h', document.querySelector('.controls.dock').offsetHeight + 'px');
+  const [phones, cams] = await Promise.all([
+    fetch('/api/camera/list', CAM_HDR).then((x) => x.json()).then((j) => j.phones || []).catch(() => []),
+    chromeCams(),
+  ]);
+  // What's in use now, else what's chosen for next time.
+  const cur = camPhone ? 'iphone' : camStream ? camStream.getVideoTracks()[0]?.getSettings().deviceId : camChoice();
+  const row = (icon, name, note, value) => {
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitemradio');
+    b.setAttribute('aria-checked', String(value === cur));
+    b.innerHTML = icon + '<span></span>' + (value === cur ? '<i>✓</i>' : '');
+    b.querySelector('span').textContent = name;
+    if (note) b.querySelector('span').insertAdjacentHTML('beforeend', `<small>${note}</small>`);
+    b.addEventListener('click', () => pickCam(value, name));
+    return b;
+  };
+  const rows = [
+    ...phones.map((n) => row(PHONE_ICON, n.replace(/\s*Camera$/, ''), 'Continuity Camera', 'iphone')),
+    ...cams.map((d, i) => row(CAM_ICON, camName(d.label) || `Camera ${i + 1}`, '', d.deviceId)),
+  ];
+  const hd = Object.assign(document.createElement('div'), { className: 'hd', textContent: 'Camera source' });
+  const tip = Object.assign(document.createElement('div'), { className: 'tip' });
+  tip.textContent = phones.length ? 'The iPhone works best on a stand, in landscape, with the screen locked.'
+    : 'Don’t see your iPhone? Bring it close with Wi-Fi and Bluetooth on, on the same Apple Account. It shows up here by itself.';
+  menu.replaceChildren(hd, ...(rows.length ? rows : [Object.assign(document.createElement('div'), { className: 'tip', textContent: 'No cameras found.' })]), tip);
+  menu.hidden = false; inner('btnCamPick').setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')?.focus();
+}
+async function pickCam(value, name) {
+  closeCamMenu();
+  if (camBusy) return;
+  const wasOn = camStream || camPhone;
+  const same = (camPhone && value === 'iphone') || (camStream && camStream.getVideoTracks()[0]?.getSettings().deviceId === value);
+  localStorage.setItem('st-cam-src', value);
+  if (wasOn && same) return;
+  camBusy = true;
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false });
-  } catch (e) { alertMsg('The camera was blocked.', e.message); return false; }
+    if (wasOn) camOff();
+    const on = await camOn();
+    inner('btnCam').setAttribute('aria-pressed', String(!!on));
+    if (on) { localStorage.setItem('st-cam', '1'); toast(`Camera: ${name}`); } else localStorage.removeItem('st-cam');
+  } finally { camBusy = false; }
+}
+inner('btnCamPick').addEventListener('click', (e) => { e.stopPropagation(); openCamMenu(); });
+document.addEventListener('click', (e) => { if (!$('camMenu').hidden && !e.target.closest('#camMenu')) closeCamMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('camMenu').hidden) closeCamMenu(); });
+
+// Opens one of Chrome's cameras (a deviceId, or the default) and shows it in the tile.
+async function openCam(id) {
+  const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+  let s;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ video: id ? { ...size, deviceId: { exact: id } } : { ...size, facingMode: 'user' }, audio: false });
+  } catch (e) {
+    if (id) { toast('That camera isn’t connected. Using the Mac’s camera'); return openCam(null); }
+    alertMsg('The camera was blocked.', e.message); return false;
+  }
+  if (camStream) camStream.getTracks().forEach((t) => t.stop());
+  camStream = s;
   $('camPreview').srcObject = camStream; $('camTile').setAttribute('data-on', '');
   return true;
 }
 // The camera stays on across reloads: if it was on and Chrome already allows it, turn it back on.
 if (localStorage.getItem('st-cam')) {
   navigator.permissions?.query({ name: 'camera' }).then(async (p) => {
-    if (p.state === 'granted' && !camStream && (await openCam())) inner('btnCam').setAttribute('aria-pressed', 'true');
+    // The iPhone needs no Chrome permission; the Mac's camera only comes back if it's already allowed.
+    if (!camStream && !camPhone && (await camOn(p.state === 'granted'))) inner('btnCam').setAttribute('aria-pressed', 'true');
   }).catch(() => {});
 }
-localStorage.removeItem('st-cam-id');  // the camera picker is gone; forget its old choice
 
 // A demo take: one long recording of the screen and your voice (and the camera tile, since it's on
 // screen) that keeps running while you record and send clips as usual. Stopping it saves an .mp4.
@@ -881,6 +1126,7 @@ async function toggleTake() {
     clearInterval(t.tick); $('takePill').removeAttribute('data-on'); b.setAttribute('aria-pressed', 'false');
     t.recs.forEach((r) => r.state !== 'inactive' && r.stop());
     await Promise.all(t.recs.map((r) => r.done)); await t.queue;
+    syncCapture();
     toast('Preparing your demo video…');
     try {
       const j = await (await fetch('/api/take/stop?id=' + t.id, { method: 'POST', body: JSON.stringify({ duration: (Date.now() - t.started) / 1000 }) })).json();
@@ -902,6 +1148,7 @@ async function toggleTake() {
   delete b.dataset.counting;
   const { id } = await (await fetch('/api/take/start', { method: 'POST' })).json();
   const t = take = { id, recs: [], queue: Promise.resolve(), started: Date.now() };
+  await syncCapture();
   const add = (kind, stream, mime) => {
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     rec.ondataavailable = (e) => { if (e.data && e.data.size) t.queue = t.queue.then(() => fetch(`/api/take/chunk?id=${id}&kind=${kind}`, { method: 'POST', body: e.data }).catch(() => {})); };
@@ -922,6 +1169,7 @@ async function endClip() {
   clearInterval(tick);
   c.recorders.forEach((r) => r.state !== 'inactive' && r.stop());
   await Promise.all(c.recorders.map((r) => r.done));
+  syncCapture();
   return c;
 }
 
@@ -1040,6 +1288,20 @@ function markdown(src) {
       out.push('<div class="codeblock"><pre><code>' + esc(code.join('\n')) + '</code></pre>'
         + (run ? '<button type="button" class="copy run" aria-label="Run command" title="Run command">' + RUN_ICON + '</button>'
                : '<button type="button" class="copy" aria-label="Copy" title="Copy">' + COPY_ICON + '</button>') + '</div>');
+      continue;
+    }
+    // A table: a | row | followed by a | --- | --- | divider, then more | rows |.
+    const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      flush();
+      const head = cells(line);
+      const align = cells(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? 'center' : /-+:$/.test(c) ? 'right' : ''));
+      const td = (tag, c, j) => `<${tag}${align[j] ? ` style="text-align:${align[j]}"` : ''}>${inline(c)}</${tag}>`;
+      let html = '<div class="table"><table><thead><tr>' + head.map((c, j) => td('th', c, j)).join('') + '</tr></thead><tbody>';
+      i += 2;
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) html += '<tr>' + cells(lines[i]).map((c, j) => td('td', c, j)).join('') + '</tr>';
+      i--;
+      out.push(html + '</tbody></table></div>');
       continue;
     }
     let m;
@@ -1200,6 +1462,7 @@ function renderClaude(m) {
 
 // ---------------------------------------------------------------- Screen | Canvas tabs
 let canvasVersion = 0, firstRender = true, canvasNow = null;
+let lastHotkey = null;  // ⌥Space presses seen so far (counted by the server)
 // Clicks in a Canvas page (Pick buttons, feedback boxes; see canvas-kit.js) arrive here and go
 // to Claude as the user's message. Only from pages Claude wrote, never from a live URL like the
 // user's app, whose content Claude doesn't control.
@@ -1232,9 +1495,151 @@ function markLatest() {
   all.forEach((el, i) => el.classList.toggle('latest', i === all.length - 1));
 }
 $('btnFull').title = 'Focus mode: Canvas fullscreen, just the Record button';
+// ---- ✏︎ Draw on the Canvas (Quickdraw, MIT, vendored in recorder/vendor/quickdraw)
+// A see-through board over the Canvas: pen, highlighter, arrows, shapes, sticky notes, text. Send
+// screenshots the page with the marks on it (through Chrome) and says what each mark is and
+// which element of the page it's on.
+// Two boards, one at a time: 'markup' (see-through, over the Canvas page) and 'sketch' (A: a
+// blank whiteboard, from ✏︎ Sketch in the dock). Each keeps its own drawing.
+const boards = {};
+let markMode = null;
+const markOn = () => document.body.getAttribute('data-marking');
+async function board(mode) {
+  if (boards[mode]) return boards[mode];
+  if (!document.querySelector('link[data-qd]')) {
+    const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/vendor/quickdraw/quickdraw.css' });
+    css.dataset.qd = ''; document.head.append(css);
+  }
+  const QD = await import('/vendor/quickdraw/index.js');
+  // Markup draws straight over the page: renderScene clears instead of painting paper.
+  class SeeThrough extends QD.Editor {
+    renderScene(ctx, cam, w, h, o = {}) { return super.renderScene(ctx, cam, w, h, { ...o, background: false }); }
+  }
+  const Kind = mode === 'markup' ? SeeThrough : QD.Editor;
+  const editor = new Kind({ container: $(mode === 'markup' ? 'markLayer' : 'sketchLayer'), theme: 'dark',
+                            grid: mode === 'markup' ? 'none' : 'dots', styles: { color: mode === 'markup' ? 'red' : 'grey', size: 'm' } });
+  editor.container.dataset.qdTheme = editor.theme.id;
+  const ui = QD.buildUI(editor, { themeToggle: mode === 'sketch', gridControl: mode === 'sketch' });
+  editor.setTool('draw');
+  return (boards[mode] = { editor, ui });
+}
+async function markStart(mode = 'markup') {
+  if (mode === 'markup' && !canvasNow) return;
+  const b = await board(mode);
+  markMode = mode;
+  document.body.setAttribute('data-marking', mode);
+  $('btnMark').setAttribute('aria-pressed', String(mode === 'markup'));
+  inner('btnSketch').setAttribute('aria-pressed', String(mode === 'sketch'));
+  $('markSend').textContent = mode === 'sketch' ? 'Send sketch' : 'Send drawing';
+  $('markHint').textContent = mode === 'sketch' ? 'Sketch an idea, layout or flow, then send' : 'Draw on the page, then send';
+  b.editor.resize();
+}
+function markStop() {
+  document.body.removeAttribute('data-marking');
+  markMode = null;
+  $('btnMark').setAttribute('aria-pressed', 'false');
+  inner('btnSketch').setAttribute('aria-pressed', 'false');
+}
+function markReset() {  // the Canvas page changed: marks on the old page go
+  if (boards.markup) boards.markup.editor.store.clear();
+  if (markOn() === 'markup') markStop();
+}
+const MARK_WHAT = { draw: 'Drew', highlight: 'Highlighted', arrow: 'Arrow', line: 'Line', text: 'Text', note: 'Sticky note', image: 'Image' };
+// Each shape in words, with the element of the Canvas page it's about (for markup).
+async function describeMarks(ed, shapes, mode) {
+  const QD = await import('/vendor/quickdraw/index.js');
+  const toScreen = (x, y) => { const p = ed.pageToScreen(x, y); return [Math.round(p.x), Math.round(p.y)]; };
+  const marks = shapes.map((s) => {
+    const pb = QD.pageBounds(s), [x1, y1] = toScreen(pb.x, pb.y), [x2, y2] = toScreen(pb.x + pb.w, pb.y + pb.h);
+    const m = { what: s.type === 'geo' ? (s.props.geo || 'shape').replace(/^./, (c) => c.toUpperCase()) : (MARK_WHAT[s.type] || s.type),
+                text: s.props.text || s.props.label || '', box: { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } };
+    if (s.type === 'arrow' || s.type === 'line') { m.from = toScreen(s.x, s.y); m.to = toScreen(s.x + s.props.dx, s.y + s.props.dy); }
+    // What to ask the page about it: a shape or a closed loop is drawn AROUND something (match its
+    // box); an arrow, a line or an open stroke POINTS at something (its tip, and a stroke's two ends).
+    const mid = [Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2)], size = Math.max(x2 - x1, y2 - y1);
+    const q = Array.isArray(s.props.pts) && s.props.pts.length >= 6 ? s.props.pts : null;
+    const ends = q ? [toScreen(s.x + q[q.length - 3], s.y + q[q.length - 2]), toScreen(s.x + q[0], s.y + q[1])] : null;
+    const loop = ends && size > 30 && Math.hypot(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1]) < size * 0.35;
+    if (m.to) m.queries = [{ x: m.to[0], y: m.to[1] }];
+    else if (s.type === 'geo' || loop) m.queries = [{ box: m.box }];
+    else if (ends) {  // an open stroke: points along it (a drawn arrow's tip is where its lines meet, not an end)
+      const n = q.length / 3, step = Math.max(1, Math.floor(n / 7));
+      m.queries = [];
+      for (let i = 0; i < n; i += step) { const [x, y] = toScreen(s.x + q[i * 3], s.y + q[i * 3 + 1]); m.queries.push({ x, y }); }
+      m.queries.push({ x: ends[0][0], y: ends[0][1] });
+    }
+    else m.queries = [{ x: mid[0], y: mid[1] }];  // a note or text: what it sits on or next to
+    return m;
+  });
+  // On a page: what's under each mark, from the page itself (kit.js); a page without it doesn't answer.
+  const frame = $('canvas'), ask = 'm' + Date.now();
+  const items = mode !== 'markup' ? [] : await new Promise((res) => {
+    const t = setTimeout(() => { removeEventListener('message', on); res([]); }, 2000);
+    function on(e) {
+      if (e.source !== frame.contentWindow || !e.data || e.data.showAndTell !== 'elements' || e.data.id !== ask) return;
+      clearTimeout(t); removeEventListener('message', on); res(e.data.items || []);
+    }
+    addEventListener('message', on);
+    frame.contentWindow?.postMessage({ showAndTell: 'elementsAt', id: ask, queries: marks.flatMap((m) => m.queries) }, '*');
+  });
+  let k = 0;
+  marks.forEach((m) => {
+    // Every candidate from all of the mark's spots, best first (the page scores them); the runner-up
+    // goes along when it's close, since a mark between two things is about one of them.
+    const best = new Map();
+    for (const list of m.queries.map(() => items[k++] || [])) for (const c of (Array.isArray(list) ? list : [list]).filter(Boolean)) {
+      if (!best.has(c.selector) || best.get(c.selector).score > c.score) best.set(c.selector, c);
+    }
+    const ranked = [...best.values()].sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+    if (ranked[0]) m.element = ranked[0];
+    if (ranked[1] && (ranked[1].score ?? 0) - (ranked[0].score ?? 0) <= 30) m.near = ranked[1];
+    delete m.queries;
+  });
+  return marks;
+}
+async function markSend() {
+  const mode = markOn(), b = mode && boards[mode];
+  if (!b) return;
+  const QD = await import('/vendor/quickdraw/index.js');
+  const ed = b.editor, shapes = ed.store.shapes();
+  if (!shapes.length) return toast(mode === 'sketch' ? 'Sketch something first' : 'Draw something on the page first');
+  const marks = await describeMarks(ed, shapes, mode);
+  const r = $('stage').getBoundingClientRect();
+  const note = msgInput.value.trim();
+  // Hide our own buttons for the screenshot; the drawing (and the page under it) stay.
+  document.body.setAttribute('data-mark-shot', '');
+  // two frames so the buttons are gone, but never wait forever (no frames while the window is hidden)
+  await Promise.race([new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))), new Promise((res) => setTimeout(res, 150))]);
+  const j = await fetch('/api/markup', { method: 'POST', headers: { 'X-Show-And-Tell': '1' },
+    body: JSON.stringify({ mode, title: mode === 'markup' ? (canvasNow?.title || '') : '', note, marks,
+                           shapes: ed.store.getSnapshot(), rect: { x: r.left, y: r.top, w: r.width, h: r.height } }) })
+    .then((x) => x.json()).catch(() => ({ error: 'unreachable' }));
+  document.body.removeAttribute('data-mark-shot');
+  if (!j.id) return toast('Couldn’t send it: ' + (j.error || 'try again'));
+  if (note) { msgInput.value = ''; msgInput.dispatchEvent(new Event('input')); }
+  ed.store.clear();
+  markStop();
+  toast(mode === 'sketch' ? 'Sketch sent' : 'Drawing sent');
+  pinToBottom(); poll();
+}
+$('btnMark').addEventListener('click', () => (markOn() === 'markup' ? markStop() : markStart('markup')));
+inner('btnSketch').addEventListener('click', () => (markOn() === 'sketch' ? markStop() : markStart('sketch')));
+$('hdMark').addEventListener('click', () => $('btnMark').click());
+$('hdSketch').addEventListener('click', () => inner('btnSketch').click());
+$('hdFull').addEventListener('click', () => $('btnFull').click());
+$('markDone').addEventListener('click', markStop);
+$('markClear').addEventListener('click', () => { const b = boards[markOn()]; if (b) b.editor.clearBoard(); });
+$('markSend').addEventListener('click', markSend);
+document.addEventListener('keydown', (e) => {
+  if (!markOn()) return;
+  const typing = e.target.closest && e.target.closest('textarea, input, [contenteditable]');
+  if (e.key === 'Escape' && !typing) { e.preventDefault(); markStop(); }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); markSend(); }
+});
+
 function renderCanvas(c) {
   $('btnSave').hidden = !c;
-  if (c && (!canvasNow || c.version !== canvasNow.version)) { delete $('btnSave').dataset.saved; $('saveLabel').textContent = 'Save'; }
+  if (c && (!canvasNow || c.version !== canvasNow.version)) { delete $('btnSave').dataset.saved; $('saveLabel').textContent = 'Save'; $('btnSave').dataset.tip = 'Save'; }
   if (!c && canvasNow) {  // cleared
     canvasNow = null; canvasVersion = 0;
     $('canvas').removeAttribute('src');
@@ -1244,6 +1649,7 @@ function renderCanvas(c) {
   if (!c || c.version === canvasVersion) return;
   canvasNow = c;
   canvasVersion = c.version;
+  markReset();  // marks belong to the page they were drawn on
   // Pages Claude wrote run sandboxed with no access to this page's API. A URL (the user's own
   // app) is another origin anyway, so it keeps its own storage and cookies.
   $('canvas').setAttribute('sandbox', c.url ? 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' : 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
@@ -1254,9 +1660,35 @@ function renderCanvas(c) {
     frame.addEventListener('load', () => requestAnimationFrame(() => frame.removeAttribute('data-swapping')), { once: true });
     setTimeout(() => frame.removeAttribute('data-swapping'), 2500);  // never stay hidden
   } else frame.src = next;
+  if (!c.url) streamCanvas(c.version);
   frame.title = c.title || 'Canvas';  // the page itself shows its title; this is for screen readers
   checkSource();  // offer Preview / Code when the page has its source beside it
   if (firstRender) return;  // already there when the page loaded
+}
+
+// Streaming and live patches. Claude may still be writing the page when it's shown, or edit it in place
+// afterwards for a follow-up. Pages that load board.js keep <body> in step with the file without reloading
+// (scroll and state stay). While the file grows: poll fast and send every tick (a message that arrives
+// before the page has loaded is lost). Once it's finished: poll slowly and send only when it changes.
+// Stops when another page is shown; pauses while this tab is hidden.
+function streamCanvas(version) {
+  const frame = $('canvas');
+  let last = null, still = 0, settled = false;
+  const tick = async () => {
+    if (canvasVersion !== version) return;
+    if (document.hidden) return setTimeout(tick, 2000);
+    let text = last;
+    try { const r = await fetch('/canvas/?v=' + version, { cache: 'no-store' }); if (r.ok) text = await r.text(); } catch (e) {}
+    if (canvasVersion !== version) return;
+    const done = !!text && /<\/html>\s*$/i.test(text);
+    const changed = text !== last;
+    still = changed ? 0 : still + 1;
+    last = text;
+    if (text && (!settled || changed)) frame.contentWindow?.postMessage({ showAndTell: 'stream', html: text, done }, '*');
+    if (done && still >= 3) settled = true;
+    setTimeout(tick, settled ? 1500 : 350);
+  };
+  setTimeout(tick, 350);
 }
 
 // Claude pointing back. Selector marks go to the Canvas page (kit.js draws them there);
@@ -1296,7 +1728,7 @@ function recFavicon(on) {
 }
 function animateFavicon(on) {
   if (document.body.hasAttribute('data-rec')) return;  // the recording dot wins
-  if (on && !favTimer) favTimer = setInterval(() => { favLink.href = favFrame(performance.now() / 1000); }, 120);
+  if (on && !favTimer) favTimer = setInterval(() => { favLink.href = favFrame(performance.now() / 1000); }, 333);
   if (!on && favTimer) { clearInterval(favTimer); favTimer = null; favLink.href = favStill; }
 }
 
@@ -1355,6 +1787,12 @@ function render(s) {
   // The overlay's floating Discard button.
   if (clip && s.messages.some((m) => m.id === clip.id && m.discard)) discard();
 
+  // ⌥Space, pressed in any app (the status overlay's hotkey): start a clip, or send the one recording.
+  if (lastHotkey === null) lastHotkey = s.hotkey || 0;
+  else if ((s.hotkey || 0) > lastHotkey) {
+    lastHotkey = s.hotkey;
+    if (clip) stop(); else if (screenStream) start(); else toast('Share your screen first, then ⌥Space records');
+  }
   const working = s.messages.some((m) => m.state === 'claimed');
   $('working').toggleAttribute('data-show', working);
   document.body.toggleAttribute('data-working', working);
@@ -1437,6 +1875,60 @@ async function endConversation() {
 if (new URLSearchParams(location.search).has('auto')) setup(true);
 inner('btnSetup').addEventListener('click', setup);
 inner('btnStart').addEventListener('click', start);
+
+// Record ▾: how you record. Each row runs the same code as the button it replaced.
+const ICO = {
+  screen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>',
+  hands: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/></svg>',
+  demo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/></svg>',
+};
+function closeRecMenu() { $('recMenu').hidden = true; $('btnRecMenu').setAttribute('aria-expanded', 'false'); }
+function openRecMenu() {
+  const menu = $('recMenu');
+  if (!menu.hidden) return closeRecMenu();
+  closeCamMenu();
+  menu.style.setProperty('--dock-h', document.querySelector('.controls.dock').offsetHeight + 'px');
+  const row = (icon, label, right, act) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'row'; b.setAttribute('role', 'menuitem');
+    b.innerHTML = ICO[icon] + '<span></span>'; b.querySelector('span').textContent = label;
+    if (right) b.append(right);
+    b.addEventListener('click', (e) => { e.stopPropagation(); act(); });
+    return b;
+  };
+  const val = (t) => Object.assign(document.createElement('span'), { className: 'v', textContent: t });
+  const sw = (on) => { const s = document.createElement('span'); s.className = 'sw'; s.toggleAttribute('data-on', on); return s; };
+  const track = screenStream && screenStream.getVideoTracks()[0];
+  const shared = track ? ((track.label || '').replace(/^screen:.*$/i, '') || 'Your screen') : 'Not shared';
+  const camNow = camPhone ? 'iPhone' : camStream ? camName(camStream.getVideoTracks()[0].label) : 'Off';
+  // Camera: the switch turns it on/off (the old camera button); the rest of the row picks which camera.
+  const camRow = () => {
+    const on = !!(camStream || camPhone), s = sw(on);
+    s.setAttribute('role', 'switch'); s.setAttribute('aria-checked', String(on)); s.title = on ? 'Turn the camera off' : 'Turn the camera on';
+    s.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      await toggleCam();
+      s.toggleAttribute('data-on', !!(camStream || camPhone)); s.setAttribute('aria-checked', String(!!(camStream || camPhone)));
+      const v = $('recMenu').querySelector('[data-cam-v]'); if (v) v.textContent = (camPhone ? 'iPhone' : camStream ? camName(camStream.getVideoTracks()[0].label) : 'Off') + ' ›';
+    });
+    const v = val(camNow + ' ›'); v.dataset.camV = '';
+    const r = row('camera', 'Camera', v, () => { closeRecMenu(); openCamMenu(); });
+    s.style.marginLeft = '10px'; r.append(s);
+    return r;
+  };
+  menu.replaceChildren(
+    Object.assign(document.createElement('div'), { className: 'hd', textContent: 'Recording' }),
+    row('screen', 'Screen', val(shared + ' · Change'), () => { closeRecMenu(); inner('btnChange').click(); }),
+    camRow(),
+    row('hands', 'Hands-free', sw(!!handsFree), () => { inner('btnHands').click(); closeRecMenu(); }),
+    row('demo', take ? 'Stop the demo take' : 'Record a demo take', null, () => { closeRecMenu(); inner('btnTake').click(); }),
+  );
+  menu.hidden = false; $('btnRecMenu').setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')?.focus();
+}
+$('btnRecMenu').addEventListener('click', (e) => { e.stopPropagation(); openRecMenu(); });
+document.addEventListener('click', (e) => { if (!$('recMenu').hidden && !e.target.closest('#recMenu')) closeRecMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('recMenu').hidden) closeRecMenu(); });
 // Saved things: ☆ Save keeps the Canvas page; ⌘K (or the Saved button) opens the quick switcher.
 const SW_HEAD = { method: 'POST', headers: { 'X-Show-And-Tell': '1' } };
 let swItems = [], swSel = 0;
@@ -1496,7 +1988,7 @@ $('btnSave').addEventListener('click', async () => {
   if ($('btnSave').dataset.saved !== undefined) return openSwitcher();
   const r = await fetch('/api/saved/save', { ...SW_HEAD, body: JSON.stringify({ title: canvasNow && canvasNow.title }) }).catch(() => null);
   if (!r || !r.ok) return toast('Could not save that');
-  const m = await r.json(); $('btnSave').dataset.saved = ''; $('saveLabel').textContent = 'Saved'; toast('Saved · ' + m.title + ' (⌘K to open)');
+  const m = await r.json(); $('btnSave').dataset.saved = ''; $('saveLabel').textContent = 'Saved'; $('btnSave').dataset.tip = 'Saved · ⌘K to open'; toast('Saved · ' + m.title + ' (⌘K to open)');
 });
 
 // The message box: Enter sends the text, Shift+Enter is a new line.
@@ -1538,6 +2030,7 @@ document.addEventListener('keydown', (e) => {
 // Space: start a clip, and Space again to send it to Claude (while this page is in front).
 document.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (document.body.hasAttribute('data-marking')) return;  // drawing: Space is Quickdraw's (pan)
   const t = e.target;
   if (t.closest && t.closest('input, textarea, select, [contenteditable], video, audio')) return;  // let those have it
   e.preventDefault();  // don't "click" a focused button or scroll the page
