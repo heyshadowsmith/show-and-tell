@@ -82,3 +82,17 @@ body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { 
 .st-board[data-theme="spectrum"] .st-option:is([data-tag="I"], [data-tag="9"]):not([data-accent]) { --color-lime: #2ee8ff; }
 .st-board[data-theme="spectrum"] .st-option:is([data-tag="J"], [data-tag="10"]):not([data-accent]) { --color-lime: #b58cff; }
 .st-board[data-theme="spectrum"] .st-option { border-color: color-mix(in oklab, var(--color-lime) 28%, var(--color-line)); }
+/* The conversation header's toolbar (Conversation.vue): screen, camera, read aloud, demo, Clear. Same
+   34px icon buttons as the Canvas tools; on is lime, a running demo and "click again to clear" are red. */
+.chat-tools { display: flex; gap: 2px; }
+.chat-tools .ht[aria-pressed="true"] { color: var(--ui-primary); border-color: color-mix(in oklab, var(--ui-primary) 55%, transparent); }
+.chat-tools .ht[data-rec], .chat-tools #btnClear[data-confirm] { color: var(--rec, #e5484d); border-color: color-mix(in oklab, #e5484d 60%, transparent); }
+/* Which camera: a small swap button on the camera preview, with a tooltip. */
+.cam-pick { position: absolute; top: 8px; right: 8px; z-index: 2; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px;
+  background: rgb(11 13 18 / .72); color: var(--ui-foreground); cursor: pointer; backdrop-filter: blur(6px); }
+.cam-pick:hover, .cam-pick[aria-expanded="true"] { background: rgb(11 13 18 / .92); color: var(--ui-primary); }
+.cam-pick svg { width: 16px; height: 16px; }
+/* Skeleton placeholders (the screen picker while it finds screens and windows): a soft sweep. */
+.st-sk { background: linear-gradient(100deg, #1a1f29 30%, #252b37 50%, #1a1f29 70%) 0 0 / 300% 100%; animation: st-sk 1.4s ease-in-out infinite; }
+@keyframes st-sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .st-sk { animation: none; } }

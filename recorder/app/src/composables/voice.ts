@@ -147,11 +147,10 @@ watch(() => [ui.loaded, server.messages.length, server.messages[server.messages.
   if (seen === null) { seen = last?.id ?? 0; return; }
   if (!last || last.id <= seen) return;
   seen = last.id;
-  // Hands-free, a clip is always recording, so that's no reason to stay quiet; you talking is (below).
-  if (voice.on && !(ui.step === 3 && !ui.handsFree) && !ui.pushing) speak(last.id, last.text || '');
+    if (voice.on && ui.step !== 3 && !ui.pushing) speak(last.id, last.text || '');
 });
-// You talk, I stop: starting a clip (or a quick edit), holding Space, or, hands-free, speaking up over me.
-watch(() => ui.step, (s) => { if (s === 3 && !ui.handsFree) hush(); });
-watch(() => ui.hearing || ui.pushing, (talking) => { if (talking && voice.speakingId !== null) hush(); });
+// You talk, I stop: starting a clip (or a quick edit) or holding Space silences me at once.
+watch(() => ui.step, (s) => { if (s === 3) hush(); });
+watch(() => ui.pushing, (talking) => { if (talking && voice.speakingId !== null) hush(); });
 watch(() => voice.speakingId, (id) => { ui.claudeSpeaking = id !== null; });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && voice.speakingId !== null) hush(); });

@@ -43,8 +43,7 @@ reopen the tab only if it was closed). Tell the user once, in one or two lines:
 share a screen, click **Record** (or press ⌥Space in any app), talk, click **Send** (or ⌥Space again).
 While a clip records, a small native overlay marks clicks and pointing, ⌥D
 draws on the screen in any app, and ⌥Space (or ⌥R) sends the clip from any app. They can
-also type in the chat. A **Hands-free** toggle (after Record, in the bottom bar) records all the time and
-sends a clip by itself when they pause after speaking, so expect many short clips. Then wait for the background command to finish.
+also type in the chat. The conversation header has the set-up: change screen, camera, read aloud, record a demo take, and Clear (a trash can). Then wait for the background command to finish.
 Don't poll it.
 
 - It prints one `prompt.md` path per line, oldest first (usually just one). The server
@@ -194,9 +193,9 @@ switcher to put one back on the Canvas. Save only what the user asks to keep.
 items), and `record.py --ui act '[{"ref": "Recording set-up", "action": "setOpen", "args": [true]}]'`
 runs steps through each component's own API. Use it to show the user where something is, or to
 check the page's state, never to act for them without being asked.
-`record.py --ui show "Hands-free" "Press this to talk hands-free"` opens whichever menu holds a
+`record.py --ui show "Camera" "Turn your camera on here"` opens whichever menu holds a
 control and rings it with a note (show me where); the user presses it. Every prompt ends with the
-user's **setup** when they sent it (shared, recording, camera, hands-free, focus, what's on the
+user's **setup** when they sent it (shared, recording, camera, read aloud, focus, what's on the
 Canvas and its control values): fit your answer to it.
 
 **A two-way Canvas.** OpenUI pages can hold real controls: `Slider`, `Switch`, `Choice`, a live
@@ -253,6 +252,12 @@ Use an HTML page (below) when the layout is truly free-form.
 **Start from a template** in `references/templates/` (options, wireframes, plan, compare,
 tradeoffs, explain): copy it, replace the CAPS placeholders, and stream it. Vary the shape:
 numbers as Stat, trade-offs as Matrix, processes as Flow, changes as Compare.
+
+**Games and other keyboard pages.** A Canvas page that uses the keyboard (a game, a tool with
+shortcuts) must include `<meta name="show-and-tell:keys">` and load `/kit.js`: the recorder then hands
+Space, the arrows and the letter keys to the page even when the recorder has focus, so playing never starts a
+clip (⌥Space still records). Bundle any library into the page itself (an inline `<script>`): the
+Canvas sandbox can't load a second file as a module.
 
 **Make canvas pages clickable.** Add `<script src="/kit.js"></script>` and the
 user can answer without recording:

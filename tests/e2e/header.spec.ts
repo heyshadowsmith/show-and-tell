@@ -90,7 +90,6 @@ test.describe('header toolbar', () => {
     await expect(page.locator('.wrap > .head')).toBeHidden();
     await expect(recorder.button('btnStart')).toBeVisible();
     for (const sel of ['#msgInput', '#thread']) await expect(page.locator(sel)).toBeHidden();
-    await expect(page.locator('#btnRecMenu')).toBeVisible();  // Record ▾ looks the same as outside focus mode
     const exit = page.locator('#btnFull');
     await expect(exit).toBeVisible();
     await expect(exit).toHaveAttribute('aria-label', 'Leave focus mode');

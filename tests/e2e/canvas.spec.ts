@@ -144,3 +144,25 @@ test.describe('Canvas', () => {
     await expect(recorder.canvas.locator('.sat-mark')).toHaveCount(0);
   });
 });
+
+test('a game on the Canvas keeps its keys: Space and the arrows reach it and never start a clip', async ({ recorder, page, rec }) => {
+  await recorder.share();
+  const { scratch, writePage } = await import('./helpers/recorder');
+  recorder.showCanvas(writePage(scratch(), `<!DOCTYPE html><html><head><meta name="show-and-tell:keys"></head><body style="background:#111;color:#eee">
+<b id="got">none</b><script>const seen=[];addEventListener('keydown',(e)=>{seen.push(e.key);document.getElementById('got').textContent=seen.join(',')})</script>
+<script src="/kit.js"></script></body></html>`), 'Game');
+  await expect(recorder.canvas.locator('#got')).toHaveText('none');
+  await page.locator('#thread').click({ position: { x: 20, y: 20 }, force: true });   // focus back on the recorder
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Space'); await page.keyboard.press('ArrowLeft');
+  await expect(recorder.canvas.locator('#got')).toHaveText(' ,ArrowLeft');
+  await page.waitForTimeout(500);
+  await expect(page.locator('#btnStop')).toBeHidden();                                // no clip started
+  // a page without the tag: Space records as always
+  recorder.showCanvas(writePage(scratch(), '<p>plain</p>'), 'Plain');
+  await page.waitForTimeout(800);
+  await page.locator('#thread').click({ position: { x: 20, y: 20 }, force: true });
+  await page.keyboard.press('Space');
+  await expect(page.locator('#btnStop')).toBeVisible();
+  await page.locator('#btnDiscard').click();
+});

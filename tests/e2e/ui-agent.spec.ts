@@ -3,48 +3,49 @@
 import { test, expect } from './helpers/fixtures';
 import { UI } from './helpers/recorder';
 
-test('record.py --ui snapshot lists the components; --ui act opens and closes Record ▾', async ({ recorder, page, rec }) => {
+test('record.py --ui snapshot lists the components; --ui act presses one and opens the camera source menu', async ({ recorder, page, rec }) => {
   await recorder.share();
   const snap = rec.cli(['--ui', 'snapshot']);
   expect(snap.code, snap.stderr).toBe(0);
   const comps = JSON.parse(snap.stdout) as { component: string; label?: string; actions: string[] }[];
-  expect(comps.map((c) => c.label)).toEqual(expect.arrayContaining(['Record', 'Recording set-up', 'Sketch']));
-  expect(comps.find((c) => c.label === 'Recording set-up')!.actions).toContain('setOpen');
+  expect(comps.map((c) => c.label)).toEqual(expect.arrayContaining(['Record', 'Change screen', 'Camera', 'Read replies aloud', 'Record a demo', 'Clear the conversation']));
 
-  const open = rec.cli(['--ui', 'act', '[{"ref": "Recording set-up", "action": "setOpen", "args": [true]}]']);
-  expect(JSON.parse(open.stdout).ok).toBe(true);
-  await expect(page.locator('#recMenu')).toBeVisible();
-  const menu = (JSON.parse(rec.cli(['--ui', 'snapshot']).stdout) as any[]).find((c) => c.label === 'Recording set-up');
+  const press = rec.cli(['--ui', 'act', '[{"ref": "Read replies aloud", "action": "press"}]']);
+  expect(JSON.parse(press.stdout).ok, press.stdout).toBe(true);
+  await expect(page.locator('#hdVoice')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('#hdCam').click();
+  await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
+  const open = rec.cli(['--ui', 'act', '[{"ref": "Switch camera", "action": "setOpen", "args": [true]}]']);
+  expect(JSON.parse(open.stdout).ok, open.stdout).toBe(true);
+  await expect(page.locator('#camMenu')).toBeVisible();
+  const menu = (JSON.parse(rec.cli(['--ui', 'snapshot']).stdout) as any[]).find((c) => c.label === 'Switch camera');
   expect(menu.open).toBe(true);
-  expect(menu.buttons).toEqual(expect.arrayContaining(['Hands-free', 'Record a demo take']));
-
-  rec.cli(['--ui', 'act', '[{"ref": "Recording set-up", "action": "setOpen", "args": [false]}]']);
-  await expect(page.locator('#recMenu')).toBeHidden();
+  rec.cli(['--ui', 'act', '[{"ref": "Switch camera", "action": "setOpen", "args": [false]}]']);
+  await expect(page.locator('#camMenu')).toBeHidden();
 
   const bad = rec.cli(['--ui', 'act', '[{"ref": "No such thing", "action": "press"}]']);
   expect(JSON.parse(bad.stdout).ok).toBe(false);  // says what's there instead
   expect(bad.stdout).toContain('Its labels');
 });
 
-test('show me where: --ui show opens the menu that holds it and rings it, with a note', async ({ recorder, page, rec }) => {
+test('show me where: --ui show rings a control with a note, opening the menu that holds it', async ({ recorder, page, rec }) => {
   await recorder.share();
-  const r = rec.cli(['--ui', 'show', 'Hands-free', 'Press this to talk without clicking']);
+  const r = rec.cli(['--ui', 'show', 'Record', 'Press this to record a clip']);
   expect(r.code, r.stderr).toBe(0);
-  await expect(page.locator('#recMenu')).toBeVisible();                       // it opened Record ▾ for you
   const ring = page.locator('#spotlight');
   await expect(ring).toBeVisible();
-  await expect(ring).toContainText('Press this to talk without clicking');
-  const item = (await page.locator('#recMenu .row').filter({ hasText: 'Hands-free' }).boundingBox())!;
-  const box = (await ring.boundingBox())!;
-  expect(Math.abs(box.x + 6 - item.x)).toBeLessThan(3);                      // around the item
+  await expect(ring).toContainText('Press this to record a clip');
+  const item = (await page.locator('#btnStart > button').boundingBox())!, box = (await ring.boundingBox())!;
+  expect(Math.abs(box.x + 6 - item.x)).toBeLessThan(3);                      // around it
   expect(Math.abs(box.width - 12 - item.width)).toBeLessThan(3);
-  await page.keyboard.press('Escape');
 
-  // one level deeper: "Camera on" lives in Record ▾ › Camera
-  rec.cli(['--ui', 'show', 'Camera on']);
+  // inside a menu: the camera source list opens for it
+  await page.locator('#hdCam').click();
+  await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
+  rec.cli(['--ui', 'show', 'fake_device_0', 'Your camera']);
   await expect(page.locator('#camMenu')).toBeVisible();
-  await expect(ring).toBeVisible();
-  await expect(ring).toContainText('Camera on');
+  await expect(ring).toContainText('Your camera');
 });
 
 test('two-way Canvas: controls drive the Sample, the bridge reads and sets them, prompts carry them, Send sends them', async ({ recorder, page, rec }) => {

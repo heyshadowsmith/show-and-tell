@@ -5,12 +5,24 @@
 //       sends that text to Claude as the user's choice.
 //   <form data-send="Feedback"><textarea></textarea><button>Send</button></form>
 //       sends whatever the user typed, prefixed with the label.
+//   <meta name="show-and-tell:keys">
+//       the page uses the keyboard (a game): Space, the arrows and letter keys come to the page even when
+//       the recorder has focus, so they never start a clip (⌥Space still records).
 //
 // The page runs sandboxed in its own origin, so it can't reach the recorder's
 // API. It posts to the recorder page, which checks the message came from the
 // canvas and adds it to the conversation as a message from the user.
 (() => {
   const send = (text) => parent.postMessage({ showAndTell: 'send', text: String(text).slice(0, 2000) }, '*');
+  // A page that uses the keyboard says so; the recorder then hands its keys over (see page.ts).
+  if (document.querySelector('meta[name="show-and-tell:keys"]')) {
+    parent.postMessage({ showAndTell: 'keys' }, '*');
+    addEventListener('message', (e) => {
+      if (e.source !== parent || e.data?.showAndTell !== 'key') return;
+      const { type, key, code } = e.data;
+      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true }));
+    });
+  }
   // ⌘K inside the Canvas opens the recorder's quick switcher for saved things.
   addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); parent.postMessage({ showAndTell: 'cmdk' }, '*'); } });
 

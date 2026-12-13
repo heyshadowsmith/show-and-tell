@@ -1,128 +1,84 @@
-// Record ▾: the set-up menu beside Record (screen, camera, hands-free, demo take), the camera itself,
-// hands-free sending by itself after a pause, and the demo take.
+// The recording set-up, in the conversation header beside Clear: change screen, camera (with a source
+// picker on the camera preview), read aloud and the demo take, all icons with tooltips like the Canvas
+// tools. The bar below is just the message box and Record.
 import fs from 'node:fs';
 import { test, expect } from './helpers/fixtures';
 
-test.describe('Record ▾ menu', () => {
+test.describe('set-up toolbar', () => {
   test.beforeEach(async ({ recorder }) => { await recorder.share(); });
 
-  test('the bar is just the composer and Record ▾; the set-up buttons live in ▾', async ({ recorder, page }) => {
-    for (const id of ['btnChange', 'btnCam', 'btnSketch']) await expect(page.locator(`.controls.dock > #${id}`)).toBeHidden();
-    await expect(page.locator('#btnRecMenu')).toBeVisible();
-    await expect(page.locator('#btnRecMenu')).toHaveAttribute('aria-expanded', 'false');
-    await page.locator('#btnRecMenu').click();
-    const menu = page.locator('#recMenu');
-    await expect(menu).toBeVisible();
-    await expect(page.locator('#btnRecMenu')).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.locator('.row > span:first-of-type')).toHaveText(['Screen', 'Camera', 'Hands-free', 'Read replies aloud', 'Record a demo take']);
-    await expect(menu.locator('.row').nth(0)).toContainText('Change');
-    await expect(menu.locator('.row').nth(1)).toContainText('Off');
-    // closes on Escape, on a second click, and on a click elsewhere
-    await page.keyboard.press('Escape');
-    await expect(menu).toBeHidden();
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#btnRecMenu').click();
-    await expect(menu).toBeHidden();
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#thread').click({ position: { x: 5, y: 5 } });
-    await expect(menu).toBeHidden();
+  test('the header has screen, camera, read aloud, demo and Clear as named icons; the bar is just the box and Record', async ({ recorder, page }) => {
+    const tips: Record<string, string> = { hdScreen: 'Change screen', hdCam: 'Camera off', hdVoice: 'Read aloud off', hdTake: 'Record a demo', btnClear: 'Clear the conversation' };
+    for (const [id, tip] of Object.entries(tips)) {
+      const b = page.locator('#' + id);
+      await expect(b).toBeVisible();
+      expect(await b.evaluate((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height])).toEqual([34, 34]);
+      expect((await b.textContent())!.trim()).toMatch(/^(|Clear|Sure\?)$/);   // icons only (Clear's word is for screen readers)
+      await b.hover();
+      await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(tip);
+      await page.mouse.move(60, 40);
+    }
+    for (const id of ['btnRecMenu', 'btnHands', 'btnChange', 'btnTake', 'btnVoice']) await expect(page.locator('#' + id)).toHaveCount(0);
+    await expect(recorder.button('btnStart')).toBeVisible();
   });
 
-  test('▾ is hidden while recording', async ({ recorder, page }) => {
-    await recorder.record(0.5);
-    await expect(page.locator('#btnRecMenu')).toBeHidden();
-  });
-
-  test('Screen › Change asks the server to reopen with the picker', async ({ recorder, page, rec }) => {
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(0).click();
-    await expect(page.locator('#recMenu')).toBeHidden();
+  test('Change screen opens our picker; without the helper, it offers Chrome\'s picker (a reopen)', async ({ page, rec }) => {
+    await page.locator('#hdScreen').click();
+    await expect(page.locator('#screenPicker')).toBeVisible();
+    await expect(page.locator('#screenPicker')).toContainText('Chrome\'s picker is the way to share');   // tests have no helper
+    await page.locator('#spChrome').click();
     await expect(page.locator('#toast')).toContainText('pick a screen or window');
-    // the server would relaunch the recorder's Chrome with its picker (tests never open a browser)
     await expect.poll(async () => JSON.parse((await rec.get('/api/ping')).text).relaunched, { timeout: 10_000 }).toBe(1);
   });
 
-  test('Camera (a submenu): "Camera on" turns it on and off; the tile shows it', async ({ recorder, page }) => {
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(1).hover();  // opens the submenu
-    const on = page.locator('#camMenu [role=menuitemcheckbox]');
-    await expect(on).toHaveAttribute('aria-checked', 'false');
-    await on.click();
-    await expect(on).toHaveAttribute('aria-checked', 'true');
+  test('Camera: one click on, one click off; the tile shows it', async ({ page }) => {
+    const cam = page.locator('#hdCam');
+    await expect(cam).toHaveAttribute('aria-pressed', 'false');
+    await cam.click();
+    await expect(cam).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
-    await expect(page.locator('#recMenu [data-cam-v]')).toContainText('fake_device_0');
     expect(await page.locator('#camPreview').evaluate((v: HTMLVideoElement) => !!v.srcObject)).toBe(true);
-    await on.click();
-    await expect(on).toHaveAttribute('aria-checked', 'false');
+    await cam.click();
+    await expect(cam).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#camTile')).not.toHaveAttribute('data-on', '');
   });
 
-  test('Camera › sources: Chrome\'s cameras, the iPhone tip, and picking one turns it on', async ({ recorder, page }) => {
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(1).click();
+  test('Camera source: the button on the preview lists Chrome\'s cameras and the iPhone tip', async ({ page }) => {
+    await page.locator('#hdCam').click();
+    await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
+    await page.locator('#btnCamPick').hover();
+    await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Switch camera');   // one icon, named on hover
+    await page.locator('#btnCamPick').click();
     const menu = page.locator('#camMenu');
     await expect(menu).toBeVisible();
-    await expect(menu.locator('.hd')).toHaveText('Camera source');
-    await expect(menu.locator('.tip').last()).toContainText('Don’t see your iPhone?');  // no bridge in tests
+    await expect(menu).toContainText('Camera source');
+    await expect(menu).toContainText('Don’t see your iPhone?');  // no bridge in tests
     const cam = menu.locator('[role=menuitemradio]').first();
     await expect(cam).toContainText('fake_device_0');
-    await cam.click();
-    await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
-    await expect(page.locator('#toast')).toContainText('Camera: fake_device_0');
-    expect(await page.evaluate(() => localStorage.getItem('st-cam-src'))).toBeTruthy();
-    // keyboard: the menu is a real menu (arrow keys move, Escape closes)
-    await page.keyboard.press('Escape');
+    await expect(cam).toHaveAttribute('aria-checked', 'true');   // the one in use is ticked (tests have one camera)
   });
 
-  test('Record ▾ works from the keyboard', async ({ recorder, page }) => {
-    await page.locator('#btnRecMenu').focus();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#recMenu')).toBeVisible();
-    await page.keyboard.press('ArrowDown');
-    await expect(page.locator('#recMenu [data-highlighted]')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#recMenu')).toBeHidden();
-    await expect(page.locator('#btnRecMenu')).toBeFocused();
+  test('Read aloud: one click, remembered', async ({ page }) => {
+    const v = page.locator('#hdVoice');
+    await v.click();
+    await expect(v).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('st-voice'))).toBe('1');
+    await v.click();
+    await expect(v).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('Hands-free: the switch, its button in the bar while on, and a clip sent by itself after you pause', async ({ recorder, page, rec }) => {
-    test.setTimeout(150_000);
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(2).click();
-    await expect(page.locator('#recMenu')).toBeHidden();
-    // on: its toggle comes back to the bar, lit, as a one-click off switch
-    await expect(recorder.button('btnHands')).toHaveAttribute('aria-pressed', 'true');
-    await expect(recorder.button('btnHands')).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem('st-hands-free'))).toBe('1');
-    // it records by itself, hears the sentence, and sends it at the pause
-    await expect(recorder.button('btnStop')).toBeVisible({ timeout: 5000 });
-    const sent = await rec.waitFor((s) => s.messages.find((m) => m.kind === 'video' && m.state !== 'recording'), 40_000, 'a hands-free clip to be sent');
-    expect(sent.kind).toBe('video');
-    const done = await rec.waitFor((s) => s.messages.find((m) => m.id === sent.id && m.state === 'ready'), 90_000, 'the hands-free clip to be processed');
-    expect((done.transcript || []).map((t) => t.text).join(' ').toLowerCase()).toMatch(/save|button|right/);
-    // off from the bar
-    await recorder.button('btnHands').click();
-    await expect(recorder.button('btnHands')).toHaveAttribute('aria-pressed', 'false');
-    expect(await page.evaluate(() => localStorage.getItem('st-hands-free'))).toBe('');
-  });
-
-  test('Demo take: counts down, records alongside clips, and lands in the thread as your video', async ({ recorder, page, rec }) => {
+  test('Demo take: counts down, records alongside clips, and lands in the thread as your video', async ({ page, rec }) => {
     test.setTimeout(120_000);
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(4).click();
+    await page.locator('#hdTake').click();
     await expect(page.locator('.take-countdown')).toBeVisible();
     await expect(page.locator('#takePill')).toHaveAttribute('data-on', '', { timeout: 6000 });
     await expect(page.locator('#takeTime')).toHaveText('00:02', { timeout: 5000 });
     expect(JSON.parse((await rec.get('/api/ping')).text).takes).toBe(1);
-    // --end refuses to cut it short
-    const end = rec.cli(['--end']);
+    const end = rec.cli(['--end']);                 // --end refuses to cut it short
     expect(end.code).not.toBe(0);
     expect(end.stderr).toContain('A demo take is recording');
-    // the menu offers to stop it; it stays in the bar while on
-    await expect(recorder.button('btnTake')).toBeVisible();
-    await page.locator('#btnRecMenu').click();
-    await expect(page.locator('#recMenu .row').nth(4)).toContainText('Stop the demo take');
-    await page.locator('#recMenu .row').nth(4).click();
+    await expect(page.locator('#hdTake')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#hdTake').click();         // the same button stops it
     await expect(page.locator('#takePill')).not.toHaveAttribute('data-on', '');
     const m = await rec.waitFor((s) => s.messages.find((x) => x.kind === 'video' && x.state === 'saved'), 60_000, 'the demo video');
     expect(m.video).toBe(true);
@@ -135,12 +91,9 @@ test.describe('Record ▾ menu', () => {
 
   test('the Mac camera is recorded with a clip and its stills go in the prompt', async ({ recorder, page, rec }) => {
     test.setTimeout(150_000);
-    await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(1).hover();
-    await page.locator('#camMenu [role=menuitemcheckbox]').click();
+    await page.locator('#hdCam').click();
     await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Escape');
+    await page.mouse.move(60, 40);
     await recorder.record(7);
     await recorder.send();
     await rec.waitFor((s) => s.messages.find((m) => m.kind === 'video' && m.state === 'ready'), 90_000, 'the clip to be processed');

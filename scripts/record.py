@@ -141,6 +141,8 @@ def copyable(path):
 def compose(out_dir):
     """Build recording.mp4 (screen + audio, for playback) and screen.mp4 (screen only, for screenshots)."""
     screen = os.path.join(out_dir, "screen.webm")
+    if not os.path.exists(screen) and os.path.exists(os.path.join(out_dir, "screen.mkv")):
+        screen = os.path.join(out_dir, "screen.mkv")  # recorded from the screen bridge
     mic = os.path.join(out_dir, "mic.webm")
     cam = os.path.join(out_dir, "cam.webm")
     s_streams, m_streams = probe_streams(screen), probe_streams(mic)
@@ -209,6 +211,7 @@ def build_overlay():
     if sys.platform != "darwin" or not shutil.which("swiftc"):
         return
     build_camera()
+    build_screen()
     try:
         if os.path.exists(OVERLAY_BIN) and os.path.getmtime(OVERLAY_BIN) >= os.path.getmtime(OVERLAY_SRC):
             return
@@ -222,6 +225,172 @@ def build_overlay():
             log("Overlay build failed; clips will work without it.\n" + res.stderr[-1500:])
     except OSError as e:
         log(f"Overlay unavailable: {e}")
+
+
+SCREEN_SRC = os.path.join(HERE, "screen.swift")
+# Named "Show & Tell.app": System Settings lists apps by their file name.
+SCREEN_APP = "" if NO_NATIVE else os.path.join(TOOLS_DIR, "bin", "Show & Tell.app")
+OLD_SCREEN_APP = os.path.join(TOOLS_DIR, "bin", "ShowAndTellScreen.app")  # its first name; moved on build
+SCREEN_PLIST = """<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.show-and-tell.screen</string>
+<key>CFBundleName</key><string>Show &amp; Tell</string><key>CFBundleDisplayName</key><string>Show &amp; Tell</string>
+<key>CFBundleIconFile</key><string>ShowAndTell</string><key>CFBundleExecutable</key><string>screen</string>
+<key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/>
+<key>NSScreenCaptureUsageDescription</key><string>Show &amp; Tell records the screen or window you pick, for your clips.</string></dict></plist>
+"""
+
+
+def build_screen():
+    """Build the screen bridge (screen.swift) as a small app named Show & Tell, with the Show & Tell
+    icon, so macOS asks for and remembers Screen Recording permission for it by name. Compiled only
+    when the source changes; its name, icon and signature are kept up to date every time. Signed ad hoc
+    but identified by its bundle ID (not this build's hash), so the permission survives a rebuild.
+    Optional: without it, Chrome's picker is used."""
+    if not SCREEN_APP or sys.platform != "darwin" or not shutil.which("swiftc"):
+        return
+    if os.path.isdir(OLD_SCREEN_APP) and not os.path.exists(SCREEN_APP):
+        os.rename(OLD_SCREEN_APP, SCREEN_APP)
+    exe = os.path.join(SCREEN_APP, "Contents", "MacOS", "screen")
+    plist = os.path.join(SCREEN_APP, "Contents", "Info.plist")
+    icon_src = os.path.join(HERE, "assets", "ShowAndTell.icns")
+    icon = os.path.join(SCREEN_APP, "Contents", "Resources", "ShowAndTell.icns")
+    changed = False
+    try:
+        if not (os.path.exists(exe) and os.path.getmtime(exe) >= os.path.getmtime(SCREEN_SRC)):
+            os.makedirs(os.path.dirname(exe), exist_ok=True)
+            res = subprocess.run(["swiftc", "-O", SCREEN_SRC, "-o", exe + ".tmp"], capture_output=True, text=True)
+            if res.returncode != 0:
+                log("Screen bridge build failed; Chrome's picker is used.\n" + res.stderr[-800:])
+                return
+            os.replace(exe + ".tmp", exe)
+            changed = True
+        if not os.path.exists(plist) or open(plist).read() != SCREEN_PLIST:
+            with open(plist, "w") as f:
+                f.write(SCREEN_PLIST)
+            changed = True
+        if os.path.exists(icon_src) and (not os.path.exists(icon) or open(icon, "rb").read() != open(icon_src, "rb").read()):
+            os.makedirs(os.path.dirname(icon), exist_ok=True)
+            shutil.copyfile(icon_src, icon)
+            changed = True
+        if changed:
+            subprocess.run(["codesign", "-s", "-", "--force", "-r=designated => identifier \"dev.show-and-tell.screen\"", SCREEN_APP],
+                           capture_output=True)
+            subprocess.run(["touch", SCREEN_APP])  # so Finder and System Settings pick up the new name and icon
+            log("Screen bridge built.")
+    except OSError as e:
+        log(f"Screen bridge unavailable: {e}")
+
+
+SCREEN = {"lock": threading.Lock(), "port": None, "source": None, "url": None}
+
+
+def screen_ask(*args, wait=20):
+    """Run the screen app (launched with `open`, so it's its own app to macOS) and return its answer."""
+    if not SCREEN_APP or not os.path.isdir(SCREEN_APP):
+        return None
+    out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-screen-"), "answer")
+    try:
+        subprocess.run(["open", "-gna", SCREEN_APP, "--args", *args, "--out", out, "--parent", str(os.getpid())],
+                       capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    end = time.time() + wait
+    while time.time() < end:
+        if os.path.exists(out):
+            with open(out) as f:
+                return f.read().strip()
+        time.sleep(0.1)
+    return None
+
+
+def screen_stop():
+    with SCREEN["lock"]:
+        port = SCREEN["port"]
+        SCREEN.update(port=None, source=None, url=None)
+    if port:
+        subprocess.run(["pkill", "-f", f"screen --serve {port} "], capture_output=True)
+
+
+def screen_start(src):
+    """Serve the picked display or window (src: {"kind", "id", "name"}). Returns {url, w, h, name} or {"none"}."""
+    screen_stop()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    kind = "--window" if src.get("kind") == "window" else "--display"
+    ans = screen_ask("--serve", str(port), kind, str(int(src.get("id") or 0)), wait=20) or ""
+    if not ans.startswith("ready"):
+        return {"none": ans[ans.find(" ", 6) + 1:] if ans.startswith("error") else "the screen bridge didn't start"}
+    _, w, hh = (ans.split() + ["0", "0"])[:3]
+    with SCREEN["lock"]:
+        SCREEN.update(port=port, source=src, url=f"http://127.0.0.1:{port}/stream.mjpg")
+    write_json(CAPTURE_PATH, {"source": "Entire screen", "native": src})
+    log(f"Sharing (native): {src.get('name')}")
+    return {"url": f"http://127.0.0.1:{port}/stream.mjpg", "w": int(w), "h": int(hh), "name": src.get("name"),
+            "kind": src.get("kind")}
+
+
+FAKE_SCREEN = TEST_HOOKS and bool(os.environ.get("SHOW_AND_TELL_FAKE_SCREEN"))  # e2e tests: no macOS capture
+
+
+def screen_list():
+    """The screens and windows to pick from, with thumbnails, or {"permission": False} / {"none": why}."""
+    if FAKE_SCREEN:
+        thumb = base64.b64encode(subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x200", "-frames:v", "1",
+                                                 "-f", "mjpeg", "-"], capture_output=True).stdout).decode()
+        return {"displays": [{"id": 1, "name": "Entire screen", "w": 1920, "h": 1200, "thumb": thumb}],
+                "windows": [{"id": 42, "title": "Notes: groceries", "app": "Notes", "w": 900, "h": 700, "thumb": thumb}]}
+    if not SCREEN_APP or not os.path.isdir(SCREEN_APP):
+        return {"none": "no screen bridge"}
+    if (screen_ask("--check", wait=10) or "") != "granted":
+        return {"permission": False}
+    ans = screen_ask("--list", wait=30) or ""
+    try:
+        return json.loads(ans)
+    except ValueError:
+        return {"none": ans or "no answer"}
+
+
+FAKE_FRAMES = []
+
+
+def fake_screen_start(src):
+    """e2e tests: a test pattern, served by this server as Motion JPEG, like the bridge would."""
+    if not FAKE_FRAMES:
+        d = tempfile.mkdtemp(prefix="show-and-tell-fake-screen-")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1280x800:rate=15", "-frames:v", "30",
+                        "-q:v", "6", os.path.join(d, "%03d.jpg")], capture_output=True)
+        FAKE_FRAMES.extend(open(os.path.join(d, f), "rb").read() for f in sorted(os.listdir(d)))
+    with SCREEN["lock"]:
+        SCREEN.update(port=None, source=src, url=f"http://127.0.0.1:{CTX['port']}/api/test/fake-screen.mjpg")
+    write_json(CAPTURE_PATH, {"source": "Entire screen", "native": src})
+    return {"url": SCREEN["url"], "w": 1280, "h": 800, "name": src.get("name"), "kind": src.get("kind")}
+
+
+def screen_rec_start(m):
+    """While a clip records with the native screen, save its frames to screen.mkv (copied, not re-encoded)."""
+    with SCREEN["lock"]:
+        url = SCREEN["url"]
+    if not url:
+        return
+    try:
+        m["_screenrec"] = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-y", "-use_wallclock_as_timestamps", "1", "-f", "mpjpeg", "-i",
+             url, "-c", "copy", os.path.join(m["dir"], "screen.mkv")],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        log(f"Couldn't record the screen: {e}")
+
+
+def screen_rec_stop(m):
+    proc = m.pop("_screenrec", None)
+    if proc and proc.poll() is None:
+        try:
+            proc.stdin.write(b"q")
+            proc.stdin.flush()
+            proc.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
 
 
 def build_camera():
@@ -825,7 +994,7 @@ def pipeline_run(mid, args):
 
 def shots_start(m):
     """Find the clip's screenshots while it records (pipeline_server's LiveShots)."""
-    pipeline_send({"id": f"s{m['id']}", "op": "shots_start", "video": os.path.join(m["dir"], "screen.webm"),
+    pipeline_send({"id": f"s{m['id']}", "op": "shots_start", "video": os.path.join(m["dir"], "screen.mkv" if m.get("native") else "screen.webm"),
                    "out": m["dir"], "threshold": _opt("--threshold"), "mask": _opt("--mask"),
                    "max_width": _opt("--max-width")})
     m["_shots"] = True
@@ -887,20 +1056,6 @@ def process_clip(m):
         except (OSError, ValueError, KeyError):
             pass
         thumb = os.path.join(out_dir, frames[len(frames) // 2]["file"]) if frames else None
-        ev = os.path.join(m["dir"], "events.jsonl")
-        try:
-            pointed = any(json.loads(l).get("type") in ("click", "dwell", "draw") for l in open(ev) if l.strip())
-        except (OSError, ValueError):
-            pointed = False
-        if m.get("handsFree") and not any(s["text"] for s in segments) and not pointed:
-            # Hands-free sent it, but there are no words in it (a noise, or Claude's own voice through the
-            # speakers) and no clicks or drawing: not a message. Drop it quietly.
-            with LOCK:
-                if m in S["messages"]:
-                    S["messages"].remove(m)
-            shutil.rmtree(m["dir"], ignore_errors=True)
-            log(f"Message {m['id']} had no speech (hands-free): dropped.")
-            return
         update(m["id"], state="ready", step="", prompt=prompt, transcript=segments, shots=len(frames), thumb=thumb)
         log(f"Message {m['id']} ready: {prompt}")
     except Exception as e:  # shown in the thread
@@ -1051,12 +1206,10 @@ def setup_line():
             "recording a clip" if u.get("recording") else None,
             "a demo take is recording" if u.get("take") else None,
             "camera on" + (f" ({u['camera']})" if u.get("camera") else "") if u.get("cameraOn") else "camera off",
-            "hands-free on" if u.get("handsFree") else None,
             "replies read aloud (keep them short and speakable)" if u.get("voice") else None,
             "focus mode" if u.get("focus") else None,
             f"drawing ({u['marking']})" if u.get("marking") else None,
             f"Canvas: “{u['canvas']}”" if u.get("canvas") else "Canvas empty",
-            "Record ▾ menu open" if u.get("menuOpen") else None,
             f"Canvas controls: {u['knobs']}" if u.get("knobs") and u.get("canvas") else None]
     return "; ".join(b for b in bits if b)
 
@@ -1120,6 +1273,7 @@ def end_session():
             stop_overlay(m)
     log("Conversation ended.")
     camera_stop()
+    screen_stop()
     for proc in (PIPE["proc"], WHISPER["proc"]):
         if proc and proc.poll() is None:
             proc.terminate()
@@ -1224,6 +1378,40 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._file(full, ctype)
         if path == "/settings":
             return self._send(200, load_settings())
+        if path == "/api/screens":
+            return self._send(200, screen_list())
+        if path == "/api/screen/default":
+            # The source picked last time, shared again at once (zero clicks), if it's still there.
+            if not FAKE_SCREEN and (not SCREEN_APP or not os.path.isdir(SCREEN_APP)):
+                return self._send(200, {"none": "no screen bridge"})
+            with SCREEN["lock"]:
+                live = SCREEN["url"] and {"url": SCREEN["url"], "name": (SCREEN["source"] or {}).get("name"), "kind": (SCREEN["source"] or {}).get("kind")}
+            if live:
+                return self._send(200, live)
+            try:
+                with open(CAPTURE_PATH) as f:
+                    src = json.load(f).get("native")
+            except (OSError, ValueError):
+                src = None
+            if not src:
+                return self._send(200, {"none": "nothing picked yet"})
+            return self._send(200, fake_screen_start(src) if FAKE_SCREEN else screen_start(src))
+        if TEST_HOOKS and path == "/api/test/fake-screen.mjpg":
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            try:
+                i = 0
+                while not S["ended"]:
+                    j = FAKE_FRAMES[i % len(FAKE_FRAMES)] if FAKE_FRAMES else b""
+                    self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(j)).encode() + b"\r\n\r\n" + j + b"\r\n")
+                    self.wfile.flush()
+                    i += 1
+                    time.sleep(1 / 15)
+            except OSError:
+                pass
+            return
         if path == "/api/ping":
             takes = sum(1 for t in TAKES.values() if not t["ready"] and time.time() - t.get("last", t["created"]) < 15)
             return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False),
@@ -1409,12 +1597,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/clip":
             with LOCK:
                 m = new_message(kind="video", state="recording")
-                mode = parse_qs(url.query).get("mode", [""])[0]
-                if mode == "edit":
+                if parse_qs(url.query).get("mode", [""])[0] == "edit":
                     m["edit"] = True
-                elif mode == "hands-free":
-                    m["handsFree"] = True
+                if parse_qs(url.query).get("native", [""])[0] == "1":
+                    m["native"] = True  # the screen comes from the screen bridge, recorded here
             start_overlay(m)
+            if m.get("native"):
+                screen_rec_start(m)
             camera_rec_start(m)
             if whisper_ok():
                 m["_live"] = Live(m)
@@ -1428,6 +1617,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 d = os.path.join(CTX["dir"], tid)
                 os.makedirs(d, exist_ok=True)
                 TAKES[tid] = {"dir": d, "created": time.time(), "ready": False}
+            if parse_qs(url.query).get("native", [""])[0] == "1":
+                screen_rec_start(TAKES[tid])  # the screen bridge's picture, recorded here as screen.mkv
             return self._send(200, {"id": tid})
         if path == "/api/take/chunk":
             q = parse_qs(url.query)
@@ -1443,6 +1634,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             t = TAKES.get(tid)
             if not t:
                 return self._send(404, {"error": "no take"})
+            screen_rec_stop(t)
             try:
                 compose(t["dir"])
             except Exception as e:
@@ -1475,6 +1667,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(409, {"error": "not recording"})
             stop_overlay(m)
             camera_rec_stop(m)
+            screen_rec_stop(m)
             try:
                 info = json.loads(body or b"{}")
                 duration = float(info.get("duration") or 0)
@@ -1493,6 +1686,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if m and m.get("state") == "recording":
                 stop_overlay(m)
                 camera_rec_stop(m)
+                screen_rec_stop(m)
                 if m.get("_live"):
                     m.pop("_live").stop.set()
                 if m.pop("_shots", None):
@@ -1521,6 +1715,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Page notices show in the screen's bottom-left corner; the page shows its own if this fails.
             text = str(json.loads(body or b"{}").get("text") or "").strip()[:120]
             return self._send(200, {"overlay": bool(text) and status_overlay("toast " + text)})
+        if path == "/api/screen/start":
+            # Share a picked screen or window through the screen bridge (no relaunch, no Chrome picker).
+            src = json.loads(body or b"{}")
+            src = {"kind": "window" if src.get("kind") == "window" else "display", "id": int(src.get("id") or 0), "name": str(src.get("name") or "")[:120]}
+            return self._send(200, fake_screen_start(src) if FAKE_SCREEN else screen_start(src))
+        if path == "/api/screen/settings":
+            # The page can't open System Settings itself: Privacy & Security > Screen Recording.
+            if sys.platform == "darwin" and not TEST_HOOKS:
+                subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"], capture_output=True)
+            return self._send(200, {"ok": True})
+        if path == "/api/screen/stop":
+            screen_stop()
+            return self._send(200, {"ok": True})
         if path == "/api/change-screen":
             # "Change screen": relaunch the recorder's Chrome with the picker, so the user can choose.
             CTX["pick"] = True
@@ -1754,7 +1961,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["spotlight"] = {"version": v, "label": str(req.get("label") or "")[:120], "note": str(req.get("note") or "")[:120]}
             return self._send(200, {"ok": True, "version": v})
         if path == "/api/ui-state":
-            # What the page is doing (shared, recording, camera, hands-free, focus…): it goes into prompts.
+            # What the page is doing (shared, recording, camera, read aloud, focus…): it goes into prompts.
             try:
                 u = json.loads(body or b"{}")
             except ValueError:
@@ -2173,7 +2380,7 @@ def main():
     ap.add_argument("--demo", metavar="FILE", help='Claude shows you back: play {"steps": [...], "reply": "…"} in the Canvas, record it, post it')
     ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
     ap.add_argument("--ui", nargs="+", metavar="ARG", help='operate the page\'s UI SDK components: "snapshot" lists them '
-                    '(state and actions); "act \'[{"ref": "Hands-free", "action": "toggle"}]\'" runs steps')
+                    '(state and actions); "act \'[{"ref": "Camera", "action": "press"}]\'" runs steps')
     ap.add_argument("--end", action="store_true", help="end the conversation")
     ap.add_argument("--proof", metavar="FILE", help='prove a change works: play {"steps": [...with "expect" checks], "claim": "…"} '
                     'in the Canvas, record it, and post it with a ✓/✗ checklist (exits 1 if a check fails). '
