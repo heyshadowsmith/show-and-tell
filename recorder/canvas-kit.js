@@ -68,10 +68,10 @@
     el.textContent = 'Sent ✓';
   });
 
-  document.addEventListener('submit', (e) => {
-    const form = e.target.closest('form[data-send]');
-    if (!form) return;
-    e.preventDefault();
+  // The Canvas runs sandboxed without allow-forms, so the browser never fires "submit" there: send
+  // straight from the button and from Enter instead (the submit listener covers pages opened elsewhere).
+  function sendForm(form) {
+    if (form.hasAttribute('data-sent')) return;
     const field = form.querySelector('textarea, input[type=text]');
     const text = field ? field.value.trim() : '';
     if (!text) return;
@@ -80,6 +80,18 @@
     const btn = form.querySelector('button');
     if (btn) { btn.innerHTML = CHECK; btn.disabled = true; }
     if (field) field.readOnly = true;
+  }
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form[data-send]');
+    if (!form) return;
+    e.preventDefault();
+    sendForm(form);
+  });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('form[data-send] button');
+    if (!btn || btn.type === 'button') return;
+    e.preventDefault();
+    sendForm(btn.closest('form'));
   });
 
   // Claude pointing back: the recorder sends {showAndTell: 'point', marks: [{selector, label}]}
@@ -182,6 +194,6 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.isComposing || !e.target.closest('form[data-send]')) return;
     e.preventDefault();
-    e.target.closest('form').requestSubmit();
+    sendForm(e.target.closest('form'));
   });
 })();

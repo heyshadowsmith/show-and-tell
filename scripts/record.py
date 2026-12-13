@@ -50,18 +50,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdp  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-RECORDER_DIR = os.path.join(os.path.dirname(HERE), "recorder")
-VENV_PY = os.path.expanduser("~/.show-and-tell/venv/bin/python")
-HOME_DIR = os.path.expanduser("~/.show-and-tell")
+RECORDER_DIR = os.environ.get("SHOW_AND_TELL_RECORDER_DIR") or os.path.join(os.path.dirname(HERE), "recorder")  # tests serve a copy
+# Tools (venv, native helpers, Whisper models) always live in ~/.show-and-tell. A session's state (session.json,
+# saved pages, the recorder's Chrome profile) lives in HOME_DIR, which the e2e tests point elsewhere, along with
+# the port and the CDP port, so a test server never touches a real conversation. SHOW_AND_TELL_NO_NATIVE skips
+# the native overlay and iPhone bridge (no global hotkeys, no windows); SHOW_AND_TELL_TEST adds test-only hooks.
+TOOLS_DIR = os.path.expanduser("~/.show-and-tell")
+VENV_PY = os.path.join(TOOLS_DIR, "venv", "bin", "python")
+HOME_DIR = os.environ.get("SHOW_AND_TELL_HOME") or TOOLS_DIR
+NO_NATIVE = bool(os.environ.get("SHOW_AND_TELL_NO_NATIVE"))
+TEST_HOOKS = bool(os.environ.get("SHOW_AND_TELL_TEST"))
+NO_BROWSER = bool(os.environ.get("SHOW_AND_TELL_NO_BROWSER"))  # tests: never open or relaunch Chrome
 SAVED_DIR = os.path.join(HOME_DIR, "saved")  # Canvas pages the user chose to keep (☆ Save), across sessions
 SETTINGS_PATH = os.path.join(HOME_DIR, "settings.json")
 SESSION_PATH = os.path.join(HOME_DIR, "session.json")
 SETTING_KEYS = ()  # the page has no settings now; kept so old settings files load
 OVERLAY_SRC = os.path.join(HERE, "overlay.swift")
-OVERLAY_BIN = os.path.join(HOME_DIR, "bin", "overlay")
+OVERLAY_BIN = "" if NO_NATIVE else os.path.join(TOOLS_DIR, "bin", "overlay")
 CAMERA_SRC = os.path.join(HERE, "camera.swift")
-CAMERA_BIN = os.path.join(HOME_DIR, "bin", "camera")
-PORT = 47615
+CAMERA_BIN = "" if NO_NATIVE else os.path.join(TOOLS_DIR, "bin", "camera")
+PORT = int(os.environ.get("SHOW_AND_TELL_PORT") or 47615)
 CHROME = "/Applications/Google Chrome.app"
 PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been seen for this long
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
@@ -189,6 +197,8 @@ def compose(out_dir):
 # ---------------------------------------------------------------- overlay
 
 def build_overlay():
+    if NO_NATIVE:
+        return
     """Compile overlay.swift and camera.swift once (and again when they change). Both are optional."""
     if sys.platform != "darwin" or not shutil.which("swiftc"):
         return
@@ -209,6 +219,8 @@ def build_overlay():
 
 
 def build_camera():
+    if NO_NATIVE:
+        return
     try:
         if os.path.exists(CAMERA_BIN) and os.path.getmtime(CAMERA_BIN) >= os.path.getmtime(CAMERA_SRC):
             return
@@ -501,7 +513,7 @@ def update(mid, **fields):
 # so words are never cut in half, with the text so far as context. When you hit Send only the
 # last few seconds are left. Anything missing or failing falls back to faster-whisper, as before.
 
-MODELS_DIR = os.path.join(HOME_DIR, "models")
+MODELS_DIR = os.path.join(TOOLS_DIR, "models")
 WHISPER = {"proc": None, "port": None}
 LIVE_EVERY = 3.0         # seconds between looks at the growing recording
 LIVE_MIN = 4.0           # don't send less than this much new audio mid-recording
@@ -1055,7 +1067,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/ping":
             takes = sum(1 for t in TAKES.values() if not t["ready"] and time.time() - t.get("last", t["created"]) < 15)
             return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False),
-                                    "takes": takes})
+                                    "takes": takes, **({"relaunched": S.get("relaunched", 0)} if TEST_HOOKS else {})})
         if path == "/api/saved":
             return self._send(200, {"items": saved_list()})
         if path == "/api/state":
@@ -1474,6 +1486,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # The Canvas is the user's own app: draw inside it through Chrome (kit.js isn't there).
                 threading.Thread(target=cdp.draw_in_canvas, args=(f"http://localhost:{CTX['port']}", clean), daemon=True).start()
             return self._send(200, {"ok": True, "marks": len(clean)})
+        if TEST_HOOKS and path == "/api/test/hotkey":  # stands in for ⌥Space from the status overlay
+            with LOCK:
+                S["hotkey"] = (S.get("hotkey") or 0) + 1
+            return self._send(200, {"ok": True, "hotkey": S["hotkey"]})
         if path == "/api/status":
             with LOCK:
                 S["status"] = (json.loads(body or b"{}").get("text") or "").strip()[:200]
@@ -1612,6 +1628,9 @@ def capture_source():
 def relaunch_chrome(url):
     """Quit the recorder's own Chrome (its profile only) and open the page again, so a new
     capture source takes effect. The open conversation survives: the page rejoins it."""
+    if NO_BROWSER:
+        S["relaunched"] = S.get("relaunched", 0) + 1  # the e2e tests check this instead
+        return
     profile = f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}"
     out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
     for line in out.splitlines():
@@ -1630,6 +1649,8 @@ def open_page(url):
     with a flag that picks the entire screen without the picker. The mic is asked for once;
     the profile and the fixed port keep that permission. Falls back to a normal Chrome
     window, then to the default browser."""
+    if NO_BROWSER:
+        return
     if sys.platform == "darwin" and os.path.isdir(CHROME):
         r = subprocess.run(["open", "-na", CHROME, "--args",
                             f"--user-data-dir={os.path.join(HOME_DIR, 'chrome')}",

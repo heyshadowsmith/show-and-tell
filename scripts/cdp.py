@@ -17,7 +17,7 @@ import struct
 import urllib.request
 from urllib.parse import urlparse
 
-PORT = 9223
+PORT = int(os.environ.get("SHOW_AND_TELL_CDP_PORT") or 9223)  # the recorder Chrome's debugging port
 
 # Runs inside the page, on the element that was pointed at.
 INFO_FN = r"""function () {
