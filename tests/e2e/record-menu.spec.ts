@@ -7,14 +7,14 @@ test.describe('Record ▾ menu', () => {
   test.beforeEach(async ({ recorder }) => { await recorder.share(); });
 
   test('the bar is just the composer and Record ▾; the set-up buttons live in ▾', async ({ recorder, page }) => {
-    for (const id of ['btnChange', 'btnCam', 'btnCamPick', 'btnSketch']) await expect(page.locator(`.controls.dock > #${id}`)).toBeHidden();
+    for (const id of ['btnChange', 'btnCam', 'btnSketch']) await expect(page.locator(`.controls.dock > #${id}`)).toBeHidden();
     await expect(page.locator('#btnRecMenu')).toBeVisible();
     await expect(page.locator('#btnRecMenu')).toHaveAttribute('aria-expanded', 'false');
     await page.locator('#btnRecMenu').click();
     const menu = page.locator('#recMenu');
     await expect(menu).toBeVisible();
     await expect(page.locator('#btnRecMenu')).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.locator('.row > span:first-of-type')).toHaveText(['Screen', 'Camera', 'Hands-free', 'Record a demo take']);
+    await expect(menu.locator('.row > span:first-of-type')).toHaveText(['Screen', 'Camera', 'Hands-free', 'Read replies aloud', 'Record a demo take']);
     await expect(menu.locator('.row').nth(0)).toContainText('Change');
     await expect(menu.locator('.row').nth(1)).toContainText('Off');
     // closes on Escape, on a second click, and on a click elsewhere
@@ -42,33 +42,47 @@ test.describe('Record ▾ menu', () => {
     await expect.poll(async () => JSON.parse((await rec.get('/api/ping')).text).relaunched, { timeout: 10_000 }).toBe(1);
   });
 
-  test('Camera: the switch turns it on and off; the tile shows it', async ({ recorder, page }) => {
+  test('Camera (a submenu): "Camera on" turns it on and off; the tile shows it', async ({ recorder, page }) => {
     await page.locator('#btnRecMenu').click();
-    const sw = page.locator('#recMenu .sw[role=switch]');
-    await expect(sw).toHaveAttribute('aria-checked', 'false');
-    await sw.click();
-    await expect(sw).toHaveAttribute('aria-checked', 'true');
+    await page.locator('#recMenu .row').nth(1).hover();  // opens the submenu
+    const on = page.locator('#camMenu [role=menuitemcheckbox]');
+    await expect(on).toHaveAttribute('aria-checked', 'false');
+    await on.click();
+    await expect(on).toHaveAttribute('aria-checked', 'true');
     await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
     await expect(page.locator('#recMenu [data-cam-v]')).toContainText('fake_device_0');
     expect(await page.locator('#camPreview').evaluate((v: HTMLVideoElement) => !!v.srcObject)).toBe(true);
-    await sw.click();
-    await expect(sw).toHaveAttribute('aria-checked', 'false');
+    await on.click();
+    await expect(on).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#camTile')).not.toHaveAttribute('data-on', '');
   });
 
-  test('Camera › source list: Chrome\'s cameras, the iPhone tip, and picking one turns it on', async ({ recorder, page }) => {
+  test('Camera › sources: Chrome\'s cameras, the iPhone tip, and picking one turns it on', async ({ recorder, page }) => {
     await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(1).locator('span').first().click();  // the row, not its switch
+    await page.locator('#recMenu .row').nth(1).click();
     const menu = page.locator('#camMenu');
     await expect(menu).toBeVisible();
     await expect(menu.locator('.hd')).toHaveText('Camera source');
-    await expect(menu.locator('.tip')).toContainText('Don’t see your iPhone?');  // no bridge in tests
-    const cam = menu.locator('button[role=menuitemradio]').first();
+    await expect(menu.locator('.tip').last()).toContainText('Don’t see your iPhone?');  // no bridge in tests
+    const cam = menu.locator('[role=menuitemradio]').first();
     await expect(cam).toContainText('fake_device_0');
     await cam.click();
     await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
     await expect(page.locator('#toast')).toContainText('Camera: fake_device_0');
     expect(await page.evaluate(() => localStorage.getItem('st-cam-src'))).toBeTruthy();
+    // keyboard: the menu is a real menu (arrow keys move, Escape closes)
+    await page.keyboard.press('Escape');
+  });
+
+  test('Record ▾ works from the keyboard', async ({ recorder, page }) => {
+    await page.locator('#btnRecMenu').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#recMenu')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#recMenu [data-highlighted]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#recMenu')).toBeHidden();
+    await expect(page.locator('#btnRecMenu')).toBeFocused();
   });
 
   test('Hands-free: the switch, its button in the bar while on, and a clip sent by itself after you pause', async ({ recorder, page, rec }) => {
@@ -95,7 +109,7 @@ test.describe('Record ▾ menu', () => {
   test('Demo take: counts down, records alongside clips, and lands in the thread as your video', async ({ recorder, page, rec }) => {
     test.setTimeout(120_000);
     await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .row').nth(3).click();
+    await page.locator('#recMenu .row').nth(4).click();
     await expect(page.locator('.take-countdown')).toBeVisible();
     await expect(page.locator('#takePill')).toHaveAttribute('data-on', '', { timeout: 6000 });
     await expect(page.locator('#takeTime')).toHaveText('00:02', { timeout: 5000 });
@@ -107,8 +121,8 @@ test.describe('Record ▾ menu', () => {
     // the menu offers to stop it; it stays in the bar while on
     await expect(recorder.button('btnTake')).toBeVisible();
     await page.locator('#btnRecMenu').click();
-    await expect(page.locator('#recMenu .row').nth(3)).toContainText('Stop the demo take');
-    await page.locator('#recMenu .row').nth(3).click();
+    await expect(page.locator('#recMenu .row').nth(4)).toContainText('Stop the demo take');
+    await page.locator('#recMenu .row').nth(4).click();
     await expect(page.locator('#takePill')).not.toHaveAttribute('data-on', '');
     const m = await rec.waitFor((s) => s.messages.find((x) => x.kind === 'video' && x.state === 'saved'), 60_000, 'the demo video');
     expect(m.video).toBe(true);
@@ -122,8 +136,10 @@ test.describe('Record ▾ menu', () => {
   test('the Mac camera is recorded with a clip and its stills go in the prompt', async ({ recorder, page, rec }) => {
     test.setTimeout(150_000);
     await page.locator('#btnRecMenu').click();
-    await page.locator('#recMenu .sw[role=switch]').click();
+    await page.locator('#recMenu .row').nth(1).hover();
+    await page.locator('#camMenu [role=menuitemcheckbox]').click();
     await expect(page.locator('#camTile')).toHaveAttribute('data-on', '');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await recorder.record(7);
     await recorder.send();

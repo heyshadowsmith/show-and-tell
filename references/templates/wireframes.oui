@@ -1,0 +1,6 @@
+root = Board("TITLE: e.g. Three layouts for the settings page", "Grey boxes; lime is the part under discussion.", [grid, rec])
+grid = Grid(3, [a, b, c])
+a = Option("A", "NAME", "vibe", [Window("App", "22% 1fr", [Pane("Nav", [Block("Item"), Block("Item", "selected"), Block("Item")], "right"), Pane("Page", [Lines(2), Block("THE PART", "lime", 60), Lines(3)], "none", "canvas")])], "TOPIC: layout A")
+b = Option("B", "NAME", "vibe", [Window("App", "1fr", [Pane("Page", [Row([Block("Tab"), Block("Tab", "selected"), Block("Tab")]), Lines(3), Block("THE PART", "lime", 60)], "none", "canvas")])], "TOPIC: layout B")
+c = Option("C", "NAME", "vibe", [Window("App", "1fr 30%", [Pane("Page", [Lines(4), Block("THE PART", "lime", 60)], "none", "canvas"), Pane("Panel", [Lines(5)], "left")])], "TOPIC: layout C")
+rec = Recommendation("WHICH and why.", "TOPIC: layout X", "Go with X")

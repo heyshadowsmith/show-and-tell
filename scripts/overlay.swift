@@ -256,16 +256,21 @@ func registerHotKey(_ keyCode: Int, id: UInt32) {
     RegisterEventHotKey(UInt32(keyCode), UInt32(optionKey), hkID, GetApplicationEventTarget(), 0, &ref)
     hotKeyRefs.append(ref)
 }
-var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
 InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
     var hk = EventHotKeyID()
     GetEventParameter(ev, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                       nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+    let down = GetEventKind(ev) == UInt32(kEventHotKeyPressed)
+    // ⌥E (4), held: "point, say, done". Pressed starts a quick-edit clip, released sends it.
+    if hk.id == 4 { emit(["type": "hotkey", "key": "option-e", "down": down]); return noErr }
+    if !down { return noErr }
     // ⌥Space (3) belongs to the status overlay, which runs all session: record.py starts or sends a clip.
     if hk.id == 3 { emit(["type": "hotkey", "key": "option-space"]); return noErr }
     DispatchQueue.main.async { Ctl.shared.hotkey(hk.id) }
     return noErr
-}, 1, &spec, nil, nil)
+}, 2, &specs, nil, nil)
 
 
 // MARK: - Floating Send / Discard buttons (recording mode)
@@ -604,6 +609,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--window-title"), i + 1 < Comma
 if CommandLine.arguments.contains("--status") {
     StatusCtl.shared.setup()
     registerHotKey(49, id: 3)  // ⌥Space, from any app: start recording, or send the clip while recording
+    registerHotKey(kVK_ANSI_E, id: 4)  // ⌥E, held: point at something and say the change (quick edit)
     DispatchQueue.global().async {
         while let line = readLine() {
             DispatchQueue.main.async { StatusCtl.shared.command(line.trimmingCharacters(in: .whitespaces)) }

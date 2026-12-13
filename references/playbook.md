@@ -19,8 +19,8 @@ the main session can read it too.
 
 Restarts (after changing `record.py`) are cheap: `record.py --end`, then
 `record.py`. The open window rejoins by itself and shows a small notice. Say so
-in the reply before restarting. Changes to `recorder/index.html` reload the page
-by themselves; style-only changes don't even reload.
+in the reply before restarting. A new build of the app (`npm run build`) reloads the
+page by itself, once no clip is recording.
 
 ## Show, don't just tell: the Canvas
 

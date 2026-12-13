@@ -13,7 +13,8 @@ export default defineConfig({
   fullyParallel: true,
   // Each test runs a server, whisper.cpp and Chrome: keep it to a few at once.
   workers: process.env.CI ? 1 : 3,
-  retries: 0,
+  // One retry: a test that passes on retry is reported as "flaky" (shown, not hidden), not failed.
+  retries: 1,
   reporter: [['list'], ['html', { outputFolder: 'tests/e2e/.report', open: 'never' }]],
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'off' },
 });

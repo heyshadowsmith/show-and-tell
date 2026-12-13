@@ -47,7 +47,16 @@ also type in the chat. A **Hands-free** toggle (after Record, in the bottom bar)
 sends a clip by itself when they pause after speaking, so expect many short clips. Then wait for the background command to finish.
 Don't poll it.
 
-- It prints one `prompt.md` path per line, oldest first (usually just one).
+- It prints one `prompt.md` path per line, oldest first (usually just one). The server
+  holds the request until something arrives, so it hears about a message at once.
+- **Read while you talk:** while a clip is still recording, it may print a `draft.md`
+  instead: what the user has said so far. Don't reply to it. Use the head start (read the
+  code it's about, plan the page, set `--status`), then run the listener again: the full
+  clip arrives when they press Send. (`--no-drafts` turns this off.)
+  **Render while they talk:** when the draft clearly asks for a page (options, a plan, a
+  board), put it up now: write `root = Board("…title from their words…", "", [...])` to a
+  new `.oui` file and show it with `--canvas`, so the frame is on screen before they press
+  Send. Fill it in once the full clip arrives (edit the same file: it updates in place).
 - A message can also be a note that the user clicked **Clear**: the thread and
   Canvas are empty. Start fresh, and don't reply to it.
 - A message can also be a command the user ran with the play button on a `!` code
@@ -70,6 +79,18 @@ While you work, show progress in the page (it appears under "Claude is working")
 python3 ~/.claude/skills/show-and-tell/scripts/record.py --status "Editing the sidebar styles"
 ```
 
+**Reply first, then build.** As soon as you know what you'll do, post one line with
+`--reply "…" --interim` (e.g. "On it: three options coming on the Canvas."). It shows at
+once and keeps the message marked as being worked on, so the "working" line and your
+`--status` stay up. The stage also shows a skeleton from the moment you pick up a message
+until something new lands on the Canvas.
+
+**Narrate as you go.** Every `--status "…"` is also a step in a progress log the thread
+shows while you work (with the time since you started), and the reply that ends the turn
+keeps them, folded. Post one for each real step, the same one-liners you'd write in the
+terminal ("Reading the camera code", "Tests: 98 of 110 pass, fixing the menu one"), so a
+long stretch of work never looks stalled.
+
 When you're done, **post your reply to the page**, then immediately start the
 next background `record.py` so you're listening again:
 
@@ -79,10 +100,12 @@ Fixed the padding in `sidebar.css`. Record another clip if it still looks off.
 MD
 ```
 
-The page (`recorder/index.html`) updates itself when you edit it: changes only
-inside its `<style>` block are applied in place, and any other change reloads
-the page once no clip is recording. A reload stops the screen share, so the
-user has to share again. Changes to `record.py` need a new session. Never restart while the user is recording a demo take: `record.py --end` refuses then (it says so); wait for the take to stop, and say in the reply that the change is waiting.
+The page is a Vue 3 + Vite app (`recorder/app`, UI SDK and Tailwind), served from
+its build in `recorder/dist`. To change it, run `npm run dev` and start the session with
+`SHOW_AND_TELL_UI=dev`: the page loads from Vite and every edit hot-reloads in place,
+keeping the screen share. Then `npm run build` and commit `recorder/dist`; an open page
+picks up a new build by reloading once no clip is recording (which stops the share).
+`npm run test:e2e` must pass; see `tests/e2e/README.md`. Changes to `record.py` need a new session. Never restart while the user is recording a demo take: `record.py --end` refuses then (it says so); wait for the take to stop, and say in the reply that the change is waiting.
 
 To show the user something to look at and react to (design options, a mockup,
 a diagram, a chart), write it as an HTML page (or an image) and put it in the
@@ -133,10 +156,54 @@ glides to each target, real input does the clicking and typing, captions show
 it short (5–8 steps), number the captions, and use exact selectors (the element
 paths from `events.jsonl` work).
 
+**Prove it works.** After fixing something the user can see, don't just say it's fixed: show it.
+Write the steps that exercise it with `expect` checks (`{"expect": "#total", "text": "$12", "say":
+"The total includes tax"}`), run `record.py --proof steps.json --before` **before** changing the code,
+make the change, then run `record.py --proof steps.json`. It plays the steps on the Canvas, records
+them, and posts a before/after clip side by side with a ✓/✗ checklist (exit 1 if a check fails:
+fix it and run again). Skip `--before` when there's no "before" worth showing.
+With Claude's voice (Kokoro) set up, `--demo` and `--proof` are **narrated**: every `say` (and each
+check) is spoken into the clip, steps wait for their line, and a narrated before/after plays as
+before-then-after rather than side by side. `"narrate": false` in the spec turns it off.
+Every clip is checked before it's posted: videos playing in the page are paused first (a video's full
+screen is closed), the take stops if the window is hidden or something goes full screen, and the
+finished clip is measured (picture as long as the take, voice as long as the picture, first line on
+time). If a check fails, nothing is posted and the command says why: fix that and run it again.
+Write the narration like you're talking a teammate through it, not reading the screen: give each step
+a `voice` line (what you say) separate from its short `say` caption, e.g. `{"click": "#buy", "say":
+"Pay", "voice": "Let's check out."}`; a check's `voice` is your reaction when it passes ("And there it
+is: twelve dollars, tax included."). Add an `intro` and `outro` (`--demo`), or `before_intro`,
+`after_intro` and `outro` (`--proof`), so it opens with what we're looking at and ends with why it
+matters. Use contractions, say numbers the way people do, one thought per line, and never read out
+selectors or labels word for word.
+
+**Quick edits (⌥E).** A prompt that starts with **Quick edit (⌥E)** came from the user holding ⌥E,
+pointing at something and saying the change. Make it in their code right away (the ↳ lines name the
+element and often its source), reply in one line with `file:line`, and don't build a Canvas page.
+
+**Voice.** Replies read aloud use Kokoro (a local model `setup.sh` installs, kept loaded like Whisper) or the Mac's voices without it. When the setup line says replies are read aloud, write replies that sound right spoken:
+short sentences, the point first, no tables; code still goes in code blocks (it isn't read out).
+
 **Saved things.** The user keeps pages with **☆ Save** in the header (or ask you: run
 `record.py --save [FILE] --title "…"`, which saves FILE, or what's on the Canvas now). They live in
 `~/.show-and-tell/saved/` across sessions, and **⌘K** (or the Saved button) opens a quick
 switcher to put one back on the Canvas. Save only what the user asks to keep.
+
+**Operate the page.** The recorder's controls are UI SDK components with an agent bridge:
+`record.py --ui snapshot` lists them (label, state, actions: e.g. the Record ▾ menu and its
+items), and `record.py --ui act '[{"ref": "Recording set-up", "action": "setOpen", "args": [true]}]'`
+runs steps through each component's own API. Use it to show the user where something is, or to
+check the page's state, never to act for them without being asked.
+`record.py --ui show "Hands-free" "Press this to talk hands-free"` opens whichever menu holds a
+control and rings it with a note (show me where); the user presses it. Every prompt ends with the
+user's **setup** when they sent it (shared, recording, camera, hands-free, focus, what's on the
+Canvas and its control values): fit your answer to it.
+
+**A two-way Canvas.** OpenUI pages can hold real controls: `Slider`, `Switch`, `Choice`, a live
+`Sample` whose CSS follows them, and `SendValues`. Use them when the user is tuning something
+(sizes, colours, timing). Read their values with `--ui snapshot` (or from the setup line), and move
+one with `--ui act '[{"ref": "Corner radius", "action": "setValue", "args": [[24]]}]'` to show a
+suggestion while they watch.
 
 **Point back.** To show what you mean, ring it on the stage:
 
@@ -173,6 +240,17 @@ for a follow-up or variation on the page that's showing, edit that file in place
 or a few appended cards); a board.js page picks up the change within about 1.5 s, keeping
 the user's scroll, so there's no need to show it again. Write a new file only for a new page.
 
+**OpenUI pages (fastest).** For option boards, plans, wireframes and comparisons, write
+OpenUI Lang instead of HTML: a file ending in `.oui`, one statement per line, using the Show &
+Tell components (Board, Grid, Option, Pick, Recommendation, Window, Pane, Block, Ring, Plan, Code,
+Html…). `references/openui.md` has every component and its arguments: read it before the first
+one. Write `root = Board(...)` first, show it with `--canvas FILE.oui` straight away, then append
+statements; they render natively in the stage as each line lands, and later edits apply in place.
+Use an HTML page (below) when the layout is truly free-form.
+**Start from a template** in `references/templates/` (options, wireframes, plan, compare,
+tradeoffs, explain): copy it, replace the CAPS placeholders, and stream it. Vary the shape:
+numbers as Stat, trade-offs as Matrix, processes as Flow, changes as Compare.
+
 **Make canvas pages clickable.** Add `<script src="/kit.js"></script>` and the
 user can answer without recording:
 
@@ -186,6 +264,15 @@ Start/Skip buttons. This only works for pages you write, not for `--canvas URL`.
 Label options clearly (A, B, C…) so the user can refer to them in a clip. The
 canvas runs sandboxed, so it can't call the recorder's API. Keep the dark theme
 and give it a background, so it doesn't look like a blank page.
+
+**Write like a person (humanizer).** Everything the user reads or hears goes through the humanizer
+skill (`~/.claude/skills/humanizer/SKILL.md`, read it once per session): replies, `--status` lines,
+narration (`voice`, `intro`, `outro`), and the copy on Canvas pages. Lead with the answer, keep names,
+numbers and next steps, and drop its tells: not-X-but-Y contrasts, one-line closers ("That's the real
+win"), staged openers ("Here's the thing"), forced triads, dashes as connectors, bold on every noun,
+stock words ("seamless", "robust", "delve") and chatbot residue ("Great question!", "Want me to…?" when
+it isn't a real question). Check privately; don't mention the skill in replies. If it isn't installed,
+follow these points anyway.
 
 Replies support a small Markdown subset (paragraphs, lists, headings, `code`,
 code blocks, **bold**, links). Keep them short and conversational, the way

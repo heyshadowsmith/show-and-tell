@@ -1,0 +1,61 @@
+/* Order matters. UI SDK's default look and the recorder's own styles (ported from the classic page)
+   are unlayered; Tailwind's theme and utilities come in layers, so they style the new parts (the
+   OpenUI Canvas library) without changing the recorder's look. No preflight: the recorder has its own. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./ui-sdk-base.css";  /* tokens, base and Button from UI SDK (was the whole 89 KB web.css) */
+@import "./legacy.css";
+
+@theme {
+  --color-bg: #0b0d12; --color-panel: #141821; --color-panel2: #10141b; --color-line: #2a303c;
+  --color-ink: #e8e6df; --color-muted: #9aa0ab; --color-lime: #c4f141; --color-rec: #e5484d;
+}
+@source "../src";
+
+/* The app mounts in #app; the layout is body > main + aside, as before. */
+#app { display: contents; }
+/* Hosts that keep the classic ids (#btnStart > button…): they don't take part in layout. */
+ui-button { display: contents; }
+/* An OpenUI page renders natively in the stage: the frame and the starter chips step aside. */
+.stage[data-openui] iframe#canvas, .stage[data-openui] #canvasEmpty, .stage[data-openui] .field, .stage[data-openui] .canvas-maker { display: none !important; }
+
+/* While recording: Discard and Send on one row. Discard is compact on the left, Send takes the rest.
+   (Focus mode keeps its own floating layout.) */
+body[data-rec]:not([data-focus]) .controls.dock #btnDiscard [data-slot="button"] { flex: 0 0 auto; width: auto; padding-inline: 1rem; }
+body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { flex: 1 1 0; min-width: 0; }
+/* Each part of an OpenUI page fades in once as it arrives (parts keep their identity after that). */
+@keyframes st-in { from { opacity: 0; transform: translateY(3px); } }
+.openui-canvas .st-in { animation: st-in .2s cubic-bezier(.2, .7, .2, 1) both; }  /* quick: readable the moment it lands */
+@media (prefers-reduced-motion: reduce) { .openui-canvas .st-in { animation-duration: .01s; } }
+/* The instant skeleton (Stage.vue): a lime shimmer while Claude reads, and grey blocks that breathe. */
+@keyframes st-shimmer { from { left: -33%; } to { left: 100%; } }
+.st-shimmer { animation: st-shimmer 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
+@keyframes st-breathe { 50% { opacity: .45; } }
+.st-skel { background: #1a1f29; animation: st-breathe 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .st-shimmer, .st-skel { animation: none; } }
+/* On an empty Canvas the skeleton takes the starter page's place (a clean swap, not an overlay):
+   "What should we make?" fades out as the skeleton fades in. */
+.stage #canvasEmpty, .stage .field, .stage .canvas-maker { transition: opacity .25s ease, visibility .25s; }
+.stage[data-thinking] #canvasEmpty, .stage[data-thinking] .field, .stage[data-thinking] .canvas-maker { opacity: 0; visibility: hidden; }
+@keyframes st-fade { from { opacity: 0; } }
+.st-fade { animation: st-fade .3s ease .1s both; }
+/* The thinking view (Stage.vue): your words go from dim to bright as they're read; the capture mark
+   scans; the status breathes. Calm, not flashy. */
+@keyframes st-read { from { color: #3a4150; } to { color: #e8e6df; } }
+.st-read { color: #3a4150; animation: st-read .5s ease forwards; }
+@keyframes st-scanline { 0% { transform: translateY(0); opacity: .9; } 50% { transform: translateY(13px); opacity: .5; } 100% { transform: translateY(0); opacity: .9; } }
+.st-scanline { animation: st-scanline 1.8s ease-in-out infinite; }
+@keyframes st-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+.st-dots::after { content: ''; animation: st-dots 1.6s steps(1) infinite; display: inline-block; width: 1.5em; text-align: left; }
+@media (prefers-reduced-motion: reduce) { .st-read { animation-duration: .01s; } .st-scanline, .st-dots::after { animation: none; } }
+/* Show me where (Spotlight.vue): the ring breathes so the eye finds it. */
+@keyframes st-spot { 50% { box-shadow: 0 0 0 8px rgba(196,241,65,.10), 0 0 40px rgba(196,241,65,.3); } }
+.st-spot { animation: st-spot 1.4s ease-in-out infinite; }
+/* Choice (canvas/controls.ts): UI SDK's segmented control places its indicator with CSS variables. */
+.st-seg-ind { top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
+  width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height); }
+[data-slot="segmented-control-item"] { appearance: none; border: 0 !important; background: transparent !important; box-shadow: none !important; }
+/* Read aloud (ClaudeMessage.vue): three bars that move while I speak. */
+.st-say-wave i { width: 2px; border-radius: 1px; background: #c4f141; animation: st-wave .9s ease-in-out infinite; }
+.st-say-wave i:nth-child(2) { animation-delay: .15s; } .st-say-wave i:nth-child(3) { animation-delay: .3s; }
+@keyframes st-wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }

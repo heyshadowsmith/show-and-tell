@@ -76,6 +76,44 @@ test.describe('Claude shows it back (--demo)', () => {
   });
 });
 
+test('replay proof: --proof --before, then --proof posts a before/after clip with a ✓/✗ checklist', async ({ recorder, page, rec }) => {
+  test.setTimeout(180_000);
+  await recorder.share();
+  const dir = scratch();
+  const app = (label: string) => `<!DOCTYPE html><html><body style="background:#111;color:#eee;font:18px system-ui;padding:40px">
+<button id="buy" onclick="document.getElementById('total').textContent='${label}'">Buy</button> <b id="total">$0</b>
+<script src="/kit.js"></script></body></html>`;
+  const page1 = writePage(dir, app('$10'));                       // the bug: it should say $12
+  recorder.showCanvas(page1, 'Shop');
+  await expect(recorder.canvas.locator('#buy')).toBeVisible();
+  const steps = path.join(dir, 'proof.json');
+  fs.writeFileSync(steps, JSON.stringify({
+    claim: 'Buy shows the total with tax',
+    steps: [{ click: '#buy', say: 'Click Buy' }, { expect: '#total', text: '$12', say: 'The total includes tax' }],
+  }));
+  const before = rec.cli(['--proof', steps, '--before']);
+  expect(before.code, before.stderr + before.stdout).toBe(0);
+  expect(await page.locator('#thread .msg.claude').count()).toBe(0);  // kept, not posted
+
+  fs.writeFileSync(page1, app('$12'));                            // the fix
+  recorder.showCanvas(page1, 'Shop');
+  await expect(recorder.canvas.locator('#total')).toHaveText('$0');
+  const after = rec.cli(['--proof', steps]);
+  expect(after.code, after.stderr + after.stdout).toBe(0);
+  const reply = page.locator('#thread .msg.claude').last();
+  await expect(reply.locator('.bubble')).toContainText('✓ Verified: Buy shows the total with tax');
+  await expect(reply.locator('.bubble')).toContainText('Before on the left, after on the right.');
+  await expect(reply.locator('.bubble li')).toHaveText(['✓ The total includes tax']);
+  await expect(reply.locator('.demo-clip video')).toHaveAttribute('src', /\/media\/video\?id=\d+/);
+
+  // a failing check says what it saw, and exits 1
+  fs.writeFileSync(steps, JSON.stringify({ claim: 'Buy says $99', steps: [{ click: '#buy' }, { expect: '#total', text: '$99' }] }));
+  const bad = rec.cli(['--proof', steps]);
+  expect(bad.code).toBe(1);
+  await expect(page.locator('#thread .msg.claude').last().locator('.bubble')).toContainText('✗ Not verified yet: Buy says $99');
+  await expect(page.locator('#thread .msg.claude').last().locator('.bubble li')).toHaveText(['✗ #total shows “$99” (it shows “$12”)']);
+});
+
 test.describe('process_video.py', () => {
   test('turns a video file into screenshots and a transcript', async () => {
     test.setTimeout(180_000);
@@ -100,4 +138,18 @@ test.describe('process_video.py', () => {
     expect(md.toLowerCase()).toContain('save button');
     for (const f of [...md.matchAll(/`(\/[^`]+\.jpg)`/g)].map((m) => m[1])) expect(fs.existsSync(f), f).toBe(true);
   });
+});
+
+test('a clip is measured before it is posted: a picture that runs long or a voice out of step is caught', async () => {
+  const cp = await import('node:child_process'), path = await import('node:path'), os = await import('node:os'), fs = await import('node:fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clip-'));
+  const make = (name: string, args: string[]) => { cp.spawnSync('ffmpeg', ['-y', '-loglevel', 'error', ...args, path.join(dir, name)]); return path.join(dir, name); };
+  // 6 s of picture; a voice (a tone) that starts at 1.0 s
+  const good = make('good.mp4', ['-f', 'lavfi', '-i', 'color=c=black:s=320x240:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=2',
+    '-filter_complex', '[1:a]adelay=1000|1000,apad[a]', '-map', '0:v', '-map', '[a]', '-shortest', '-c:v', 'libx264', '-c:a', 'aac']);
+  const check = (file: string, planned: number, first: number | null) => cp.spawnSync('python3', ['-c',
+    `import sys; sys.path.insert(0, 'scripts'); import demo; print(demo.check_clip(${JSON.stringify(file)}, ${planned}, ${first === null ? 'None' : first}) or 'ok')`], { encoding: 'utf8' }).stdout.trim();
+  expect(check(good, 6, 1.0)).toBe('ok');
+  expect(check(good, 4.5, 1.0)).toContain('the picture lasts 6.0 s but the take lasted 4.5 s');   // stretched
+  expect(check(good, 6, 3.0)).toContain('the first line starts at');                                // voice out of step
 });

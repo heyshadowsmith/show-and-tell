@@ -1,0 +1,4 @@
+root = Board("TITLE: e.g. Adding dark mode", "What I'll do, in order. It updates as I go.", [steps, when, note])
+steps = Plan([{title: "STEP", detail: "what and where", status: "doing"}, {title: "STEP", detail: "what and where"}, {title: "STEP", detail: "what and where"}, {title: "STEP", detail: "what and where"}])
+when = Timeline([{when: "Now", title: "STEP", status: "now"}, {when: "Next", title: "STEP", status: "next"}, {when: "Then", title: "STEP", status: "next"}])
+note = Callout("Anything that needs the user (a restart, a decision, a risk).", "info", "Heads up")

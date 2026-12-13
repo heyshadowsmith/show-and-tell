@@ -13,12 +13,21 @@ Steps (JSON list):
   {"key": "Enter"}                                  press a key
   {"wait": 800}                                     pause (ms)
   {"scroll": "<selector>"}                          bring it into view
+  {"expect": "<selector>", "text": "…", "say": "…"} a check: the element is there (and shows that text);
+                                                    passes show ✓ in the caption, fails ✗ (for --proof)
 
-Used by `record.py --demo FILE.json`.
+Narration: with narrate=True (and Claude's voice, Kokoro, set up), every caption is also spoken. The
+lines are made before the run, each step lasts at least as long as its line, and the voice is mixed
+into the clip's sound track at the moment the caption appears.
+
+Used by `record.py --demo FILE.json` and `record.py --proof FILE.json`.
 """
 import base64
 import json
+import re
+import urllib.parse
 import urllib.request
+import wave
 import os
 import queue
 import shutil
@@ -168,8 +177,70 @@ def cdp_canvas_target(page_ws):
     return None
 
 
-def run(origin, steps, out_mp4):
-    """Play the steps in the Canvas and record it. Returns (ok, message)."""
+def spoken(text):
+    """A line as it should sound: no ✓/✗ marks, numbering dots or arrows."""
+    t = re.sub(r"^\s*\d+\s*·\s*", "", text or "")
+    t = re.sub(r"[✓✗]", "", t).replace("·", ",").replace("→", " to ")
+    return re.sub(r"\s{2,}", " ", t).strip()
+
+
+class Voice:
+    """Claude's voice for one recording: lines made through the server's /api/tts (Kokoro), cached, and
+    remembered with the moment each was spoken so they can be mixed into the clip. Off without a voice."""
+
+    def __init__(self, origin, on):
+        self.origin, self.on = origin, on
+        self.dir = tempfile.mkdtemp(prefix="show-and-tell-voice-") if on else None
+        self.cache, self.said, self.until = {}, [], 0.0
+
+    def line(self, text):
+        text = spoken(text)
+        if not self.on or not text:
+            return None
+        if text not in self.cache:
+            try:
+                with urllib.request.urlopen(f"{self.origin}/api/tts?voice=af_heart&text={urllib.parse.quote(text)}", timeout=30) as r:
+                    data = r.read()
+            except (OSError, ValueError):
+                self.on = False  # no voice after all: a silent clip, as before
+                return None
+            path = os.path.join(self.dir, f"line-{len(self.cache):03d}.wav")
+            with open(path, "wb") as f:
+                f.write(data)
+            with wave.open(path) as w:
+                self.cache[text] = (path, w.getnframes() / float(w.getframerate()))
+        return self.cache[text]
+
+    def warm(self, texts):
+        for t in texts:
+            self.line(t)
+
+    def say(self, text):
+        """Speak now, and keep the step going until it's said."""
+        got = self.line(text)
+        if got:
+            self.said.append((time.time(), got[0]))
+            self.until = time.time() + got[1] + 0.35
+
+    def wait(self):
+        left = self.until - time.time()
+        if left > 0:
+            time.sleep(left)
+
+
+def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", outro=""):
+    """Play the steps in the Canvas and record it. Returns (ok, message).
+    label prefixes every caption ("Before", "After"); each expect step's result is appended to checks.
+    narrate: Claude talks you through it. Each step's "voice" is what's said (its "say" is only the
+    caption; without a "voice", the caption is read). intro and outro are said at the start and end.
+    A check says its "voice" when it passes, and what it actually saw when it doesn't."""
+    checks = checks if checks is not None else []
+    v = Voice(origin, narrate)
+    # Written for the ear (any step has a "voice"): only those lines are said, and the captions stay quiet.
+    # Otherwise (an older script) the captions are read.
+    scripted = any(s.get("voice") for s in steps)
+    line_for = lambda s: s.get("voice") or (None if scripted else s.get("say"))
+    v.warm([intro, outro] + [line_for(s) for s in steps if not s.get("expect")])
     url = cdp.recorder_page(origin)
     if not url:
         return False, "The recorder window isn't reachable (is it open?)."
@@ -185,6 +256,28 @@ def run(origin, steps, out_mp4):
             "(() => { const r = document.getElementById('canvas').getBoundingClientRect();"
             " return JSON.stringify([r.left, r.top, r.width, r.height, innerWidth, innerHeight]); })()")["result"]["value"])
         fx, fy, fw, fh, vw, vh = geo
+        if s.call("Runtime.evaluate", returnByValue=True, expression="document.visibilityState")["result"].get("value") == "hidden":
+            return False, ("The recorder window is hidden (minimized, or another tab or window covers it), and Chrome "
+                           "sends no picture then. Ask the user to bring it to the front, then run it again.")
+        # A clean stage: a video playing in the thread (or full screen) would end up in the clip, so
+        # pause them and leave a video's full screen (the page's own, focus mode, stays).
+        prep = s.call("Runtime.evaluate", returnByValue=True, expression="""(() => { let n = 0;
+            document.querySelectorAll('video').forEach((v) => { if (!v.paused && !v.muted) { v.pause(); n++; } });
+            const f = document.fullscreenElement, out = !!f && f !== document.documentElement;
+            if (out) document.exitFullscreen(); return n + (out ? 100 : 0); })()""")["result"].get("value") or 0
+        if prep >= 100:
+            time.sleep(0.8)  # let the page come back from the video's full screen
+
+        def interrupted():
+            """Something took the stage away mid-take: the window hidden, or a video gone full screen."""
+            st = s.call("Runtime.evaluate", returnByValue=True, expression=
+                        "document.visibilityState + '|' + (document.fullscreenElement && document.fullscreenElement !== document.documentElement ? 'fs' : '')")
+            vis, fs_el = (st["result"].get("value") or "|").split("|")
+            if vis == "hidden":
+                return "the recorder window was hidden partway through"
+            if fs_el:
+                return "a video went full screen partway through"
+            return ""
         tree = s.call("Page.getFrameTree")["frameTree"]
         child = (tree.get("childFrames") or [None])[0]
         fs, ctx = s, None
@@ -215,7 +308,8 @@ def run(origin, steps, out_mp4):
                     path = os.path.join(frames_dir, f"{len(frames):05d}.jpg")
                     with open(path, "wb") as f:
                         f.write(base64.b64decode(p["data"]))
-                    frames.append((p["metadata"]["timestamp"], path))
+                    # Chrome's capture time, and when we got it: mapped onto the narration's clock afterwards.
+                    frames.append((p["metadata"]["timestamp"], path, time.time()))
                     try:
                         s.send(json.dumps({"id": 10**9 + len(frames), "method": "Page.screencastFrameAck",
                                               "params": {"sessionId": p["sessionId"]}}))
@@ -241,9 +335,44 @@ def run(origin, steps, out_mp4):
             view("scale(1.5)" if on else "none", x, y, 0.8 if on else 0.9)
 
         cx, cy = fw / 2, fh / 2
+        def caption(text):
+            return f"{label} · {text}" if label and text else text
+
+        if intro:  # "Here's how it works right now…" over the label, before anything moves
+            js(f"__satPuppet.say({json.dumps(label or intro)})")
+            v.say(intro)
+            v.wait()
         for step in steps:
+            why = interrupted()
+            if why:
+                raise RuntimeError(f"stopped, {why}. Nothing was posted; run it again with the window in front")
+            if step.get("expect"):
+                sel, want = step["expect"], step.get("text")
+                got = js(f"(() => {{ const el = document.querySelector({json.dumps(sel)}); if (!el) return null;"
+                         " el.scrollIntoView({ block: 'nearest' }); return (el.innerText ?? el.value ?? el.textContent ?? '').trim(); })()")
+                ok = got is not None and (want is None or str(want) in got)
+                what = step.get("say") or (f"{sel} shows “{want}”" if want is not None else f"{sel} is there")
+                checks.append({"what": what, "ok": ok, "got": None if got is None else got[:80]})
+                pt = js(f"__satPuppet.rect({json.dumps(sel)})") if got is not None else None
+                if pt:
+                    cx, cy = pt
+                    js(f"__satPuppet.move({cx}, {cy})")
+                    time.sleep(0.8)
+                    js(f"__satPuppet.ripple({cx}, {cy})")
+                js(f"__satPuppet.say({json.dumps(caption(('✓ ' if ok else '✗ ') + what))})")
+                if ok:
+                    v.say(step.get("voice") or what)
+                elif got is None:
+                    v.say(step.get("voice_fail") or "Hmm. That part isn't on the page at all.")
+                else:
+                    v.say(step.get("voice_fail") or f"Hmm, not quite. It says {got[:60]}.")
+                time.sleep(1.6)
+                v.wait()
+                continue
             if step.get("say") is not None:
-                js(f"__satPuppet.say({json.dumps(step['say'])})")
+                js(f"__satPuppet.say({json.dumps(caption(step['say']))})")
+            if line_for(step):
+                v.say(line_for(step))
             target = step.get("click") or step.get("hover") or step.get("into") or step.get("scroll")
             if target:
                 pt = js(f"__satPuppet.rect({json.dumps(target)})")
@@ -299,6 +428,13 @@ def run(origin, steps, out_mp4):
                 zoom(False, cx, cy)
                 time.sleep(0.6)
             time.sleep(step.get("wait", 0) / 1000 + (1.4 if step.get("say") and not target else 0.6))
+            v.wait()
+        if outro:
+            v.say(outro)
+            v.wait()
+        why = interrupted()
+        if why:
+            raise RuntimeError(f"stopped, {why}. Nothing was posted; run it again with the window in front")
         js("__satPuppet.say('')")
         time.sleep(0.8)
         js("__satPuppet.done()")
@@ -316,19 +452,71 @@ def run(origin, steps, out_mp4):
 
     if len(frames) < 2:
         return False, "Nothing was recorded."
+    # Chrome's capture clock and ours differ by a fixed offset; the frame that reached us fastest shows it
+    # (the others waited in line while earlier frames were saved). Capture times on our clock keep the
+    # picture's own pace and line it up with the voice.
+    offset = min(got - shot for shot, _, got in frames)
+    frames = [(shot + offset, path) for shot, path, _ in frames]
     # Each frame lasts until the next one; crop the frames to the Canvas.
     listing = os.path.join(frames_dir, "frames.txt")
     with open(listing, "w") as f:
         for (t, path), (t2, _) in zip(frames, frames[1:] + [(frames[-1][0] + 0.5, None)]):
-            f.write(f"file '{path}'\nduration {max(0.02, t2 - t):.3f}\n")
+            # each frame lasts exactly until the next (no minimum: at 60 fps a floor would stretch the clip)
+            f.write(f"file '{path}'\nduration {max(0.0005, t2 - t):.4f}\n")
         f.write(f"file '{frames[-1][1]}'\n")
     # Frames come at whatever scale Chrome sends; crop by proportion of the viewport.
     crop = f"crop=iw*{fw / vw:.5f}:ih*{fh / vh:.5f}:iw*{fx / vw:.5f}:ih*{fy / vh:.5f}"
-    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
-                        "-vf", f"{crop},scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30", "-pix_fmt", "yuv420p",
+    # The narration: each line delayed to when its caption appeared, mixed into one track.
+    t0 = frames[0][0]
+    voice_in, voice_mix = [], []
+    for i, (t, path) in enumerate(v.said):
+        voice_in += ["-i", path]
+        ms = max(0, int((t - t0) * 1000))
+        voice_mix.append(f"[{i + 1}:a]adelay={ms}|{ms}[a{i}]")
+    audio = []
+    if v.said:
+        mix = ";".join(voice_mix) + ";" + "".join(f"[a{i}]" for i in range(len(v.said))) + \
+            f"amix=inputs={len(v.said)}:normalize=0:dropout_transition=0,apad[aout]"
+        # padded with silence and cut with the video, so the sound lasts exactly as long as the picture
+        audio = ["-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
+    planned = frames[-1][0] + 0.5 - t0  # the take, start to end, plus the last frame's half second
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing, *voice_in,
+                        "-vf", f"{crop},scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30", *audio, "-t", f"{planned:.3f}", "-pix_fmt", "yuv420p",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", out_mp4],
                        capture_output=True, text=True)
     shutil.rmtree(frames_dir, ignore_errors=True)
     if r.returncode != 0:
         return False, "ffmpeg couldn't make the clip: " + r.stderr.strip()[:200]
-    return True, f"{len(frames)} frames"
+    first = (v.said[0][0] - t0) if v.said else None
+    problem = check_clip(out_mp4, planned, first)
+    if problem:
+        return False, f"The clip came out wrong, so it wasn't posted: {problem}"
+    return True, f"{len(frames)} frames, picture and voice checked"
+
+
+def check_clip(path, planned, first_line=None):
+    """Measure the finished clip before anyone sees it: the picture runs as long as the take did, the voice
+    as long as the picture, and the first line starts when it was said. Returns what's wrong, or ''."""
+    def probe(*a):
+        return subprocess.run(["ffprobe", "-v", "error", *a, "-of", "csv=p=0", path], capture_output=True, text=True).stdout.strip()
+    try:
+        video = float(probe("-select_streams", "v", "-show_entries", "stream=duration"))
+    except ValueError:
+        return "it has no picture"
+    if abs(video - planned) > max(0.3, planned * 0.02):
+        return f"the picture lasts {video:.1f} s but the take lasted {planned:.1f} s"
+    if first_line is None:
+        return ""
+    try:
+        audio = float(probe("-select_streams", "a", "-show_entries", "stream=duration"))
+    except ValueError:
+        return "the narration is missing"
+    if abs(audio - video) > 0.3:
+        return f"the voice lasts {audio:.1f} s but the picture {video:.1f} s"
+    out = subprocess.run(["ffmpeg", "-i", path, "-af", "silencedetect=n=-40dB:d=0.25", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    m = re.search(r"silence_start: 0\b.*?silence_end: ([\d.]+)", out, re.S)
+    onset = float(m.group(1)) if m else 0.0  # no leading silence: the voice starts right away
+    if abs(onset - first_line) > 0.35:
+        return f"the first line starts at {onset:.2f} s but was said at {first_line:.2f} s"
+    return ""

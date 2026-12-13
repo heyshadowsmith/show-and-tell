@@ -5,6 +5,13 @@ import path from 'node:path';
 import { test, expect } from './helpers/fixtures';
 
 test.describe('recording', () => {
+  test('opened as the recorder window (?auto=1), it shares the screen by itself', async ({ ctx, rec }) => {
+    const page = await ctx.newPage();
+    await page.goto(rec.url + '?auto=1');
+    await expect(page.locator('#btnStart > button')).toBeVisible();
+    await expect(page.locator('#btnSetup > button')).toBeHidden();
+  });
+
   test('sharing the screen moves to "ready to record"', async ({ recorder, page }) => {
     await recorder.share();
     await expect(page.locator('#stage')).toHaveAttribute('data-shared', '');
@@ -27,10 +34,11 @@ test.describe('recording', () => {
     await expect(page.locator('#thread .msg.user .live')).toBeVisible();
     await expect(page.locator('#timer')).toHaveText('00:02', { timeout: 5000 });
     const recording = await rec.waitFor((s) => s.messages.find((m) => m.kind === 'video' && m.state === 'recording'));
-    // Send is at least as wide as Record was
-    const sendW = (await recorder.button('btnStop').boundingBox())!.width;
-    const recW = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rec-w')));
-    expect(sendW).toBeGreaterThanOrEqual(recW - 1);
+    // Discard and Send share one row: a compact Discard on the left, Send taking the rest
+    const d = (await recorder.button('btnDiscard').boundingBox())!, snd = (await recorder.button('btnStop').boundingBox())!;
+    expect(Math.abs(d.y - snd.y)).toBeLessThan(2);
+    expect(d.x).toBeLessThan(snd.x);
+    expect(snd.width).toBeGreaterThan(d.width * 2);
     await page.waitForTimeout(6000);  // the fake mic says its sentence
     await recorder.send();
     const sentAt = Date.now();
@@ -63,6 +71,18 @@ test.describe('recording', () => {
     const video = await rec.get(`/media/video?id=${recording.id}`);
     expect(video.status).toBe(200);
     expect(video.headers.get('content-type')).toBe('video/mp4');
+  });
+
+  test('clicking Record goes straight to recording: Record never blinks out first', async ({ recorder, page }) => {
+    await recorder.share();
+    await page.evaluate(() => {
+      (window as any).__blinks = 0;
+      const b = document.querySelector('#btnStart > button')!;
+      new MutationObserver(() => { if (b.hasAttribute('hidden') && !document.querySelector('#btnStop > button:not([hidden])')) (window as any).__blinks++; }).observe(b, { attributes: true });
+    });
+    await recorder.button('btnStart').click();
+    await expect(recorder.button('btnStop')).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__blinks)).toBe(0);
   });
 
   test('Discard throws the clip away', async ({ recorder, page, rec }) => {
@@ -140,8 +160,44 @@ test.describe('recording', () => {
 
   test('Change screen: back to step 1 if the share stops', async ({ recorder, page }) => {
     await recorder.share();
-    await page.evaluate("screenStream.getVideoTracks()[0].dispatchEvent(new Event('ended'))");  // a top-level let
+    await page.evaluate(() => (window as any).__showAndTell.screenTrack().dispatchEvent(new Event('ended')));
     await expect(recorder.button('btnSetup')).toBeVisible();
     await expect(page.locator('#stage')).not.toHaveAttribute('data-shared', '');
   });
+});
+
+test('point, say, done: holding ⌥E records a quick-edit clip and letting go sends it with edit instructions', async ({ recorder, page, rec }) => {
+  await recorder.share();
+  await rec.post('/api/test/edit-key?down=1', {});
+  await expect(page.locator('#btnStop')).toContainText('Send edit');
+  await page.waitForTimeout(1500);                                  // pointing and talking
+  await rec.post('/api/test/edit-key?down=0', {});                       // let go: it sends
+  const md = (await import('node:fs')).readFileSync(await rec.claimOne(), 'utf8');
+  expect(md.startsWith('> **Quick edit (⌥E):**')).toBe(true);
+  expect(md).toContain('# Show & Tell clip');
+
+  // a quick tap starts it, and a second tap sends
+  await rec.post('/api/test/edit-key?down=1', {}); await rec.post('/api/test/edit-key?down=0', {});
+  await expect(page.locator('#btnStop')).toContainText('Send edit');
+  await page.waitForTimeout(1200);
+  await rec.post('/api/test/edit-key?down=1', {});
+  expect((await import('node:fs')).readFileSync(await rec.claimOne(), 'utf8')).toContain('Quick edit (⌥E)');
+  await expect(page.locator('#btnStop')).toBeHidden();
+});
+
+test('hold Space to talk (walkie-talkie): held, it records and letting go sends; a tap still toggles', async ({ recorder, page, rec }) => {
+  await recorder.share();
+  await page.locator('#stage').click({ position: { x: 20, y: 200 } });
+  await page.keyboard.down('Space');
+  await expect(page.locator('#btnStop')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await page.keyboard.up('Space');                                        // let go: sent
+  await rec.claimOne();
+  await expect(page.locator('#btnStop')).toBeHidden();
+  await page.keyboard.press('Space');                                     // a tap: starts…
+  await expect(page.locator('#btnStop')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await expect(page.locator('#btnStop')).toBeVisible();                   // …and keeps recording
+  await page.keyboard.press('Space');                                     // a second tap sends
+  await rec.claimOne();
 });

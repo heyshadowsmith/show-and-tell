@@ -1,0 +1,4 @@
+root = Board("TITLE: e.g. How saving works", "", [flow, code, notes])
+flow = Flow([{title: "STEP", detail: "where"}, {title: "STEP", detail: "where", tone: "lime"}, {title: "STEP", detail: "where"}])
+code = Code("PASTE THE LINES", "path/to/file.ts", 40, [42, 43])
+notes = Callout("The one thing to know about it.", "info", "Why it works this way")
