@@ -44,6 +44,18 @@ if [ "$(uname)" = "Darwin" ] && command -v swiftc >/dev/null 2>&1; then
   swiftc -O "$(dirname "$0")/camera.swift" -o "$HOME/.show-and-tell/bin/camera" 2>/dev/null && echo "Camera bridge built."
 fi
 
+# Claude's voice: Kokoro-82M (Apache 2.0), about 120 MB, runs on the CPU faster than real time. Optional:
+# without it, replies read aloud use the Mac's voices.
+"$VENV/bin/python" -m pip install --quiet kokoro-onnx soundfile && {
+  KDIR="$HOME/.show-and-tell/models/kokoro"
+  mkdir -p "$KDIR"
+  for f in kokoro-v1.0.int8.onnx voices-v1.0.bin; do
+    [ -s "$KDIR/$f" ] || curl -fsSL -o "$KDIR/$f.part" "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/$f" \
+      && mv "$KDIR/$f.part" "$KDIR/$f"
+  done
+  echo "Claude's voice (Kokoro) ready."
+} || echo "Claude's voice (Kokoro) skipped: replies read aloud will use the Mac's voices."
+
 # The Show & Tell concierge agent, linked into Claude Code's agents folder.
 mkdir -p "$HOME/.claude/agents"
 for f in "$(cd "$(dirname "$0")/.." && pwd)"/agents/*.md; do

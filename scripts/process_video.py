@@ -66,7 +66,7 @@ def probe(path):
     return video, has_audio, duration
 
 
-def sampler_cmd(src, jpg_dir=None, max_width=1600):
+def sampler_cmd(src, jpg_dir=None, max_width=1280):
     """ffmpeg that decodes the video once: grey thumbnails on stdout for change detection and,
     with jpg_dir, a full-size JPEG of every sample, so chosen screenshots need no second decode."""
     small = f"scale={SAMPLE_W}:{SAMPLE_H}:flags=area,format=gray"
@@ -91,7 +91,7 @@ def read_samples(stream):
         i += 1
 
 
-def sample_frames(path, jpg_dir=None, max_width=1600):
+def sample_frames(path, jpg_dir=None, max_width=1280):
     """Yield (time_s, grey frame as uint8 array) at SAMPLE_FPS."""
     proc = subprocess.Popen(sampler_cmd(path, jpg_dir, max_width), stdout=subprocess.PIPE)
     yield from read_samples(proc.stdout)
@@ -154,7 +154,7 @@ class ChangeFinder:
         return self.kept
 
 
-def detect_changes(path, threshold, mask, jpg_dir=None, max_width=1600):
+def detect_changes(path, threshold, mask, jpg_dir=None, max_width=1280):
     """Return timestamps where the screen changed and then settled (and, with jpg_dir, keep a
     full-size JPEG of every sample from the same decode)."""
     finder = ChangeFinder(threshold, mask)
@@ -388,7 +388,7 @@ def build_parser():
     ap.add_argument("--threshold", type=float, default=0.02,
                     help="fraction of the screen that must change to take a new screenshot (default 0.02). "
                          "Lower = more screenshots.")
-    ap.add_argument("--max-width", type=int, default=1600, help="max screenshot width in pixels")
+    ap.add_argument("--max-width", type=int, default=1280, help="max screenshot width in pixels (1280: about 35%% fewer image tokens than 1600, still sharp for UI text)")
     ap.add_argument("--model", default=os.environ.get("SHOW_AND_TELL_MODEL", "base"),
                     help="Whisper model: tiny, base, small, medium, large-v3 (default base)")
     ap.add_argument("--language", help="force a language code, e.g. en")

@@ -1,0 +1,5 @@
+root = Board("TITLE: e.g. Before and after the fix", "", [change, nums, table, rec])
+change = Compare({title: "Before", items: ["what was wrong", "what it cost"]}, {title: "After", items: ["what changed", "what it gains"]})
+nums = Grid(3, [Stat("VALUE", "metric", "note"), Stat("VALUE", "metric", "note"), Stat("VALUE", "metric", "note")])
+table = Table(["", "Before", "After"], [["metric", "x", "y"], ["metric", "x", "y"]], 1)
+rec = Recommendation("What to do next.", "TOPIC: next step", "Do it")

@@ -27,9 +27,11 @@ it ends, unless --keep was given when it started. Per clip:
 import argparse
 import base64
 import datetime
+import glob
 import http.server
 import json
 import mimetypes
+mimetypes.add_type("text/plain", ".oui")  # OpenUI Lang pages for the Canvas
 import os
 import queue
 import re
@@ -60,7 +62,11 @@ VENV_PY = os.path.join(TOOLS_DIR, "venv", "bin", "python")
 HOME_DIR = os.environ.get("SHOW_AND_TELL_HOME") or TOOLS_DIR
 NO_NATIVE = bool(os.environ.get("SHOW_AND_TELL_NO_NATIVE"))
 TEST_HOOKS = bool(os.environ.get("SHOW_AND_TELL_TEST"))
-NO_BROWSER = bool(os.environ.get("SHOW_AND_TELL_NO_BROWSER"))  # tests: never open or relaunch Chrome
+NO_BROWSER = bool(os.environ.get("SHOW_AND_TELL_NO_BROWSER"))
+# Which recorder page to serve: "vue" (recorder/dist, the Vue app, built from recorder/app and committed,
+# so using the skill needs no Node) or "dev" (the app from Vite's dev server, with hot reload: run
+# `npm run dev` too).
+UI = "dev" if os.environ.get("SHOW_AND_TELL_UI") == "dev" else "vue"
 SAVED_DIR = os.path.join(HOME_DIR, "saved")  # Canvas pages the user chose to keep (☆ Save), across sessions
 SETTINGS_PATH = os.path.join(HOME_DIR, "settings.json")
 SESSION_PATH = os.path.join(HOME_DIR, "session.json")
@@ -75,7 +81,7 @@ PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
 LOCK = threading.Lock()
-S = {"messages": [], "status": "", "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "points": {"version": 0, "marks": []}, "claude_seen": 0.0, "next_id": 1}
+S = {"messages": [], "status": "", "progress": [], "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "points": {"version": 0, "marks": []}, "claude_seen": 0.0, "next_id": 1}
 CTX = {}
 WORK = queue.Queue()
 
@@ -440,9 +446,17 @@ def status_events(proc):
             ev = json.loads(line)
         except ValueError:
             continue
-        if ev.get("type") == "hotkey":
+        if ev.get("type") == "hotkey" and ev.get("key") == "option-e":
+            edit_key(bool(ev.get("down")))
+        elif ev.get("type") == "hotkey":
             with LOCK:
                 S["hotkey"] = (S.get("hotkey") or 0) + 1
+
+
+def edit_key(down):
+    """⌥E held (point, say, done): the page starts a quick-edit clip on press and sends it on release."""
+    with LOCK:
+        S["editKey"] = {"n": (S.get("editKey") or {}).get("n", 0) + 1, "down": down}
 
 
 def status_overlay(line):
@@ -467,12 +481,17 @@ def status_overlay(line):
         return False
 
 
+EDGE_GLOW = bool(os.environ.get("SHOW_AND_TELL_EDGE_GLOW"))
+
+
 def status_watch():
     """Mirror Claude's working state onto the status overlay."""
     while not S["ended"]:
         with LOCK:
             working = any(m.get("state") == "claimed" for m in S["messages"])
-            want = "busy" if working else "idle"  # just the light around the edge; the chat says what Claude is doing
+            # The light around the screen's edge while Claude works is off: the page's own line across
+            # the top of the Canvas says it (one loader, not two). EDGE_GLOW brings it back.
+            want = "busy" if working and EDGE_GLOW else "idle"
         if STATUS["proc"] and STATUS["proc"].poll() is not None:
             STATUS["shown"] = None  # the overlay went away (rebuilt, killed): show the state again
         if want != STATUS["shown"] and (working or STATUS["proc"]):
@@ -598,8 +617,10 @@ def whisper_transcribe(wav, prompt=""):
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = json.loads(r.read())
-    segs = [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": s["text"].strip()}
-            for s in data.get("segments", []) if s.get("text", "").strip()]
+    # whisper.cpp marks silence and speaker turns ("[BLANK_AUDIO]", "(music)", ">>"): not words, so drop them.
+    clean = lambda t: re.sub(r"\s{2,}", " ", re.sub(r"\[[A-Z_ ]+\]|\((?:music|silence|blank audio|inaudible)\)|^\s*>>\s*|\s>>\s", " ", t, flags=re.I)).strip()
+    segs = [{"start": round(float(s["start"]), 2), "end": round(float(s["end"]), 2), "text": clean(s["text"])}
+            for s in data.get("segments", []) if clean(s.get("text", ""))]
     # Whisper "hears" things in pure silence ("Thank you."); drop a part that's nearly all pause.
     quiet = sum(((e if e is not None else wav_seconds(wav)) - s) for s, e in silences(wav))
     if wav_seconds(wav) and quiet / wav_seconds(wav) > 0.9:
@@ -647,12 +668,34 @@ class Live:
         self.done_to += cut
 
     def loop(self):
-        while not self.stop.wait(LIVE_EVERY):
+        # Look more often until the first draft is out (read while you talk), then at the usual pace.
+        while not self.stop.wait(LIVE_EVERY if self.m.get("draft") else 1.5):
             with self.lock:
                 try:
                     self.step()
+                    self.draft()
                 except Exception as e:  # the final pass at Send will redo what's missing
                     log(f"Live transcription hiccup (message {self.m['id']}): {e}")
+
+    DRAFT_WORDS = 6
+
+    def draft(self):
+        """Read while you talk: once there's enough to go on, write what's been said so far as a draft
+        the listener hands Claude straight away (once per clip), before Send."""
+        if self.m.get("draft") or self.stop.is_set():
+            return
+        words = " ".join(s["text"] for s in self.segments).strip()
+        if len(words.split()) < self.DRAFT_WORDS:
+            return
+        path = os.path.join(self.m["dir"], "draft.md")
+        with open(path, "w") as f:
+            f.write("# Draft: the user is still recording\n\n"
+                    "What they've said so far (live transcript; it may stop mid-sentence):\n\n> " + words + "\n\n"
+                    "Don't reply yet. Use this head start: read the code or files it's about, plan the page. "
+                    "The full clip, with screenshots and the rest of what they say, arrives when they press Send: "
+                    "run the listener again to get it.\n")
+        with LOCK:
+            self.m["draft"] = path
 
     def finish(self, out_path):
         """Stop, transcribe the rest, write transcript.json. Returns False if it couldn't."""
@@ -706,6 +749,44 @@ def pipeline_start():
     threading.Thread(target=answers, daemon=True).start()
     PIPE["proc"] = proc
     return proc
+
+
+# ---- Claude's voice: Kokoro (tts_server.py), started on first use and kept loaded.
+TTS = {"proc": None, "lock": threading.Lock(), "next": 0}
+KOKORO_DIR = os.path.join(MODELS_DIR, "kokoro")
+
+
+TTS_READY = {}
+
+
+def tts_ok():
+    """Kokoro is installed (setup.sh) and its model is downloaded. Otherwise the page uses the Mac's voices."""
+    if os.environ.get("SHOW_AND_TELL_NO_TTS") or not os.path.exists(VENV_PY):
+        return False
+    if not all(os.path.isfile(os.path.join(KOKORO_DIR, f)) for f in ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")):
+        return False
+    return bool(glob.glob(os.path.join(TOOLS_DIR, "venv", "lib", "python*", "site-packages", "kokoro_onnx")))
+
+
+def tts_say(text, voice="", speed=1.05):
+    """One sentence to a WAV file through the warm Kokoro worker (jobs run one at a time). Returns its path."""
+    with TTS["lock"]:
+        proc = TTS["proc"]
+        if not proc or proc.poll() is not None:
+            proc = TTS["proc"] = subprocess.Popen([VENV_PY, os.path.join(HERE, "tts_server.py")], stdin=subprocess.PIPE,
+                                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                                  env=dict(os.environ, SHOW_AND_TELL_MODELS=MODELS_DIR))
+            if json.loads(proc.stdout.readline() or "{}").get("ready") is not True:
+                TTS["proc"] = None
+                return None
+        TTS["next"] += 1
+        d = os.path.join(CTX.get("dir") or tempfile.gettempdir(), "voice")
+        os.makedirs(d, exist_ok=True)
+        out = os.path.join(d, f"{TTS['next']:04d}.wav")
+        proc.stdin.write(json.dumps({"id": TTS["next"], "text": text, "voice": voice, "speed": speed, "out": out}) + "\n")
+        proc.stdin.flush()
+        res = json.loads(proc.stdout.readline() or "{}")
+        return res.get("path")
 
 
 def pipeline_send(job, wait=None):
@@ -806,6 +887,20 @@ def process_clip(m):
         except (OSError, ValueError, KeyError):
             pass
         thumb = os.path.join(out_dir, frames[len(frames) // 2]["file"]) if frames else None
+        ev = os.path.join(m["dir"], "events.jsonl")
+        try:
+            pointed = any(json.loads(l).get("type") in ("click", "dwell", "draw") for l in open(ev) if l.strip())
+        except (OSError, ValueError):
+            pointed = False
+        if m.get("handsFree") and not any(s["text"] for s in segments) and not pointed:
+            # Hands-free sent it, but there are no words in it (a noise, or Claude's own voice through the
+            # speakers) and no clicks or drawing: not a message. Drop it quietly.
+            with LOCK:
+                if m in S["messages"]:
+                    S["messages"].remove(m)
+            shutil.rmtree(m["dir"], ignore_errors=True)
+            log(f"Message {m['id']} had no speech (hands-free): dropped.")
+            return
         update(m["id"], state="ready", step="", prompt=prompt, transcript=segments, shots=len(frames), thumb=thumb)
         log(f"Message {m['id']} ready: {prompt}")
     except Exception as e:  # shown in the thread
@@ -833,7 +928,7 @@ def new_message(**fields):
 
 
 PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard", "take",
-          "output", "code")
+          "output", "code", "steps")
 RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
 
@@ -947,6 +1042,52 @@ def run_command(m):
 
 
 
+def setup_line():
+    """The user's setup as the page last reported it (/api/ui-state), in one line for a prompt."""
+    u = S.get("ui") or {}
+    if not u:
+        return ""
+    bits = ["screen shared" if u.get("shared") else "screen not shared",
+            "recording a clip" if u.get("recording") else None,
+            "a demo take is recording" if u.get("take") else None,
+            "camera on" + (f" ({u['camera']})" if u.get("camera") else "") if u.get("cameraOn") else "camera off",
+            "hands-free on" if u.get("handsFree") else None,
+            "replies read aloud (keep them short and speakable)" if u.get("voice") else None,
+            "focus mode" if u.get("focus") else None,
+            f"drawing ({u['marking']})" if u.get("marking") else None,
+            f"Canvas: “{u['canvas']}”" if u.get("canvas") else "Canvas empty",
+            "Record ▾ menu open" if u.get("menuOpen") else None,
+            f"Canvas controls: {u['knobs']}" if u.get("knobs") and u.get("canvas") else None]
+    return "; ".join(b for b in bits if b)
+
+
+EDIT_NOTE = ("> **Quick edit (⌥E):** the user held ⌥E, pointed at something and said the change. Make it in their\n"
+             "> code now: the ↳ lines name the element and often its source file. Don't build a Canvas page or ask\n"
+             "> first unless it's truly ambiguous. Reply in one line (what changed, `file:line`); their app reloads.\n\n")
+
+
+def add_setup(m):
+    """Read the room before answering: add the user's setup to a prompt as it's handed to Claude (once).
+    A quick-edit clip (⌥E) also gets its instructions at the top."""
+    if m.get("edit") and not m.get("_edit_note") and m.get("prompt"):
+        m["_edit_note"] = True
+        try:
+            body = open(m["prompt"]).read()
+            open(m["prompt"], "w").write(EDIT_NOTE + body)
+        except OSError:
+            pass
+    line = setup_line()
+    if not line or m.get("_setup") or not m.get("prompt") or m.get("kind") == "note":  # not on "you cleared" notes
+        return
+    m["_setup"] = True
+    try:
+        with open(m["prompt"], "a") as f:
+            f.write(f"\n---\n**Their setup when this was sent:** {line}. Fit your answer to it (e.g. a step that\n"
+                    "needs the menu while they're recording won't work until they stop). `record.py --ui snapshot` shows more.\n")
+    except OSError:
+        pass
+
+
 def public_state():
     msgs = []
     # A clip that is still recording belongs at the bottom: it takes its place in
@@ -961,11 +1102,13 @@ def public_state():
         p["video"] = m.get("kind") == "video" and (m.get("demo") or m.get("state") in ("ready", "claimed", "answered", "saved"))
         msgs.append(p)
     c = S["canvas"]
-    return {"messages": msgs, "status": S["status"], "ended": S["ended"],
-            "canvas": {"version": c["version"], "title": c["title"], "url": c.get("url")} if c else None,
+    return {"messages": msgs, "status": S["status"], "progress": S["progress"], "ended": S["ended"],
+            "canvas": {"version": c["version"], "title": c["title"], "url": c.get("url"),
+                       **({"kind": "openui"} if str(c.get("file", "")).endswith(".oui") else {})} if c else None,
             "points": S["points"],
             "claudeListening": time.time() - S["claude_seen"] < 4,
-            "hotkey": S.get("hotkey") or 0}
+            "hotkey": S.get("hotkey") or 0, "spotlight": S.get("spotlight"), "editKey": S.get("editKey"),
+            "voice": "kokoro" if TTS_READY.get("ok") else ""}
 
 
 def end_session():
@@ -1060,8 +1203,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path
         if path in ("/", "/index.html"):
-            with open(os.path.join(RECORDER_DIR, "index.html"), "rb") as f:
+            # The Vue app (recorder/dist, built from recorder/app), or straight from Vite in dev.
+            if UI == "dev":  # the app straight from Vite's dev server (npm run dev): hot reload keeps the screen share
+                vite = os.environ.get("SHOW_AND_TELL_VITE") or "http://localhost:5173"
+                with open(os.path.join(RECORDER_DIR, "app", "index.html"), encoding="utf-8") as f:
+                    html = f.read().replace('<script type="module" src="/src/main.ts"></script>',
+                                            f'<script type="module" src="{vite}/@vite/client"></script><script type="module" src="{vite}/src/main.ts"></script>')
+                return self._send(200, html.encode(), "text/html; charset=utf-8")
+            page = os.path.join(RECORDER_DIR, "dist", "index.html")
+            with open(page, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if path.startswith("/assets/"):
+            base = os.path.realpath(os.path.join(RECORDER_DIR, "dist", "assets"))
+            full = os.path.realpath(os.path.join(base, urllib.parse.unquote(path[len("/assets/"):])))
+            if not full.startswith(base + os.sep) or not os.path.isfile(full):
+                return self._send(404, {"error": "not found"})
+            ctype = "text/javascript" if full.endswith(".js") else (mimetypes.guess_type(full)[0] or "application/octet-stream")
+            if ctype.startswith("text/") or ctype.endswith("json"):
+                ctype += "; charset=utf-8"
+            return self._file(full, ctype)
         if path == "/settings":
             return self._send(200, load_settings())
         if path == "/api/ping":
@@ -1076,6 +1236,55 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["page_left"] = None
                 S["page_polled"] = True
                 return self._send(200, public_state())
+        if path == "/api/events":
+            # Push instead of poll: the state as server-sent events, sent the moment it changes (checked in
+            # process every 50 ms, so it costs no requests). A connected page counts as seen.
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            last, beat, page_sig = None, time.time(), None
+            with LOCK:  # a page (re)connecting is back: undo a "closing" from its reload
+                S["page_seen"], S["page_left"], S["page_polled"] = time.time(), None, True
+            try:
+                while True:
+                    with LOCK:
+                        if not S["page_left"]:  # once the page said it's closing, let the watchdog end it
+                            S["page_seen"] = time.time()
+                        now = json.dumps(public_state())
+                        ended = S["ended"]
+                    if now != last:
+                        self.wfile.write(b"data: " + now.encode() + b"\n\n")
+                        self.wfile.flush()
+                        last, beat = now, time.time()
+                    # The Canvas page's own text, the moment its file changes (Claude streaming or editing
+                    # it): the page draws from this instead of re-reading the file every 300 ms.
+                    with LOCK:
+                        c = S["canvas"] or {}
+                        f = os.path.join(c["dir"], c["file"]) if c.get("dir") else None
+                        ver = c.get("version")
+                    if f:
+                        try:
+                            st = os.stat(f)
+                            sig = (ver, st.st_mtime_ns, st.st_size)
+                            if sig != page_sig and st.st_size < 2_000_000:
+                                with open(f, encoding="utf-8", errors="replace") as fh:
+                                    text = fh.read()
+                                payload = json.dumps({"version": ver, "text": text})
+                                self.wfile.write(b"event: page\ndata: " + payload.encode() + b"\n\n")
+                                self.wfile.flush()
+                                page_sig, beat = sig, time.time()
+                        except OSError:
+                            pass
+                    elif time.time() - beat > 5:  # keep it alive, and notice a closed page within seconds
+                        self.wfile.write(b": ping\n\n"); self.wfile.flush(); beat = time.time()
+                    if ended:
+                        return
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
         if path == "/claude-spark.png":
             # The official Claude spark, read from the Claude desktop app if it's installed. It isn't
             # copied into this repo; without the app the page keeps its own drawn spark.
@@ -1120,6 +1329,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             name = "show-and-tell-demo-" + time.strftime("%Y-%m-%d-%H%M", time.localtime(t["created"])) + ".mp4"
             return self._file(os.path.join(t["dir"], "recording.mp4"), "video/mp4",
                               name if parse_qs(url.query).get("download") else None)
+        if path == "/api/tts":
+            # One sentence in Claude's voice (Kokoro), as WAV. 404 when Kokoro isn't set up: the page then
+            # uses the Mac's voices.
+            q = parse_qs(url.query)
+            text = (q.get("text", [""])[0] or "").strip()[:600]
+            if not text or not tts_ok():
+                return self._send(404, {"error": "no voice"})
+            out = tts_say(text, q.get("voice", [""])[0][:20], float(q.get("speed", ["1.05"])[0] or 1.05))
+            if not out or not os.path.isfile(out):
+                return self._send(503, {"error": "the voice didn't answer"})
+            with open(out, "rb") as f:
+                data = f.read()
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+            return self._send(200, data, "audio/wav")
         if path in ("/media/thumb", "/media/video"):
             m = self._msg(url.query)
             if not m:
@@ -1183,6 +1409,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/clip":
             with LOCK:
                 m = new_message(kind="video", state="recording")
+                mode = parse_qs(url.query).get("mode", [""])[0]
+                if mode == "edit":
+                    m["edit"] = True
+                elif mode == "hands-free":
+                    m["handsFree"] = True
             start_overlay(m)
             camera_rec_start(m)
             if whisper_ok():
@@ -1355,6 +1586,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 S["canvas"] = None
                 S["points"] = {"version": S["points"]["version"] + 1, "marks": []}
                 S["status"] = ""
+                S["progress"] = []
                 note = new_message(kind="note", state="ready", hidden=True)
                 prompt = os.path.join(note["dir"], "prompt.md")
                 with open(prompt, "w") as f:
@@ -1369,27 +1601,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         # --- from Claude Code
         if path == "/api/claim":
-            sid = str(json.loads(body or b"{}").get("claude_session") or "")
-            with LOCK:
-                S["claude_seen"] = time.time()
-                if re.fullmatch(r"[\w-]{8,80}", sid):
-                    S["claude_session"] = sid  # the Claude Code session listening now (for /cost)
-                ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
-                for m in ready:
-                    m["state"] = "answered" if m.get("hidden") else "claimed"  # notes need no reply
-                if ready:
-                    S["status"] = ""
-                return self._send(200, {"prompts": [m["prompt"] for m in ready]})
+            req = json.loads(body or b"{}")
+            sid = str(req.get("claude_session") or "")
+            # Long-poll: with "wait", hold the request until a message is ready (or the time is up), so
+            # the listener hears about it at once instead of checking once a second.
+            deadline = time.time() + max(0.0, min(float(req.get("wait") or 0), 30.0))
+            while True:
+                with LOCK:
+                    if S["ended"]:
+                        return self._send(410, {"error": "conversation ended"})
+                    S["claude_seen"] = time.time()
+                    if re.fullmatch(r"[\w-]{8,80}", sid):
+                        S["claude_session"] = sid  # the Claude Code session listening now (for /cost)
+                    ready = [m for m in S["messages"] if m["role"] == "user" and m.get("state") == "ready"]
+                    drafts = [m for m in S["messages"] if req.get("drafts") and m.get("state") == "recording"
+                              and m.get("draft") and not m.get("draft_sent")]
+                    for m in drafts:
+                        m["draft_sent"] = True
+                    if drafts and not ready:
+                        return self._send(200, {"prompts": [m["draft"] for m in drafts], "drafts": True})
+                    if ready or time.time() >= deadline:
+                        for m in ready:
+                            add_setup(m)
+                            m["state"] = "answered" if m.get("hidden") else "claimed"  # notes need no reply
+                        if ready:
+                            S["status"] = ""
+                        return self._send(200, {"prompts": [m["prompt"] for m in ready]})
+                time.sleep(0.05)
         if path == "/api/reply":
             req = json.loads(body or b"{}")
             text = (req.get("text") or "").strip()
             video = req.get("video")  # a clip Claude recorded (Claude shows you back)
             if not text:
                 return self._send(400, {"error": "empty"})
+            interim = bool(req.get("interim"))  # "reply first, then build": I'm still working after this
             with LOCK:
-                for m in S["messages"]:
-                    if m.get("state") == "claimed":
-                        m["state"] = "answered"
+                if not interim:
+                    for m in S["messages"]:
+                        if m.get("state") == "claimed":
+                            m["state"] = "answered"
                 mid = S["next_id"]
                 S["next_id"] += 1
                 msg = {"id": mid, "role": "claude", "text": text, "created": time.time()}
@@ -1398,8 +1648,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     os.makedirs(d, exist_ok=True)
                     shutil.copy(video, os.path.join(d, "recording.mp4"))
                     msg.update(dir=d, kind="video", demo=True)
+                if not interim and S["progress"]:  # the turn's steps go with the reply that ends it
+                    msg["steps"], S["progress"] = S["progress"], []
                 S["messages"].append(msg)
-                S["status"] = ""
+                if not interim:
+                    S["status"] = ""
             preview = re.sub(r"[*_`#>\[\]]", "", text.strip().splitlines()[0])[:90]
             threading.Thread(target=status_overlay, args=("toast New reply · " + preview,), daemon=True).start()
             return self._send(200, {"ok": True, "pageOpen": time.time() - S["page_seen"] < 10})
@@ -1486,13 +1739,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # The Canvas is the user's own app: draw inside it through Chrome (kit.js isn't there).
                 threading.Thread(target=cdp.draw_in_canvas, args=(f"http://localhost:{CTX['port']}", clean), daemon=True).start()
             return self._send(200, {"ok": True, "marks": len(clean)})
+        if TEST_HOOKS and path == "/api/test/edit-key":  # stands in for ⌥E pressed or released
+            edit_key(parse_qs(url.query).get("down", ["0"])[0] == "1")
+            return self._send(200, {"ok": True})
         if TEST_HOOKS and path == "/api/test/hotkey":  # stands in for ⌥Space from the status overlay
             with LOCK:
                 S["hotkey"] = (S.get("hotkey") or 0) + 1
             return self._send(200, {"ok": True, "hotkey": S["hotkey"]})
-        if path == "/api/status":
+        if path == "/api/spotlight":
+            # Show me where: the page rings the control with this label (anywhere in the page) and a note.
+            req = json.loads(body or b"{}")
             with LOCK:
-                S["status"] = (json.loads(body or b"{}").get("text") or "").strip()[:200]
+                v = (S.get("spotlight") or {}).get("version", 0) + 1
+                S["spotlight"] = {"version": v, "label": str(req.get("label") or "")[:120], "note": str(req.get("note") or "")[:120]}
+            return self._send(200, {"ok": True, "version": v})
+        if path == "/api/ui-state":
+            # What the page is doing (shared, recording, camera, hands-free, focus…): it goes into prompts.
+            try:
+                u = json.loads(body or b"{}")
+            except ValueError:
+                u = {}
+            if isinstance(u, dict):
+                with LOCK:
+                    S["ui"] = {**(S.get("ui") or {}), **{k: u[k] for k in list(u)[:20] if isinstance(u[k], (str, bool, int, float, type(None)))}}
+            return self._send(200, {"ok": True})
+        if path == "/api/status":
+            # Each status is also a step in the progress log the thread shows while Claude works (so a
+            # long stretch of work reads as progress), handed to the reply that ends the turn.
+            text = (json.loads(body or b"{}").get("text") or "").strip()[:200]
+            with LOCK:
+                S["status"] = text
+                if text and (not S["progress"] or S["progress"][-1]["text"] != text):
+                    S["progress"] = (S["progress"] + [{"t": time.time(), "text": text}])[-60:]
             return self._send(200, {"ok": True})
         self._send(404, {"error": "not found"})
 
@@ -1526,6 +1804,9 @@ def serve(args, extra):
     def warm_up():  # whisper.cpp first; the pipeline only preloads faster-whisper without it
         whisper_start()
         pipeline_start()
+        TTS_READY["ok"] = tts_ok()
+        if TTS_READY["ok"]:  # load Kokoro now, so the first spoken reply doesn't wait for it
+            tts_say("Ready.")
     threading.Thread(target=warm_up, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     def overlays():  # build first (it may have changed), then start the status overlay: it runs all
@@ -1704,7 +1985,8 @@ def wait(args, extra):
         try:
             # Tell the page which Claude Code session is listening, so /cost prices this one even
             # when the page outlives the session that started it.
-            got = api(session, "/api/claim", {"claude_session": os.environ.get("CLAUDE_CODE_SESSION_ID", "")})
+            got = api(session, "/api/claim", {"claude_session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""), "wait": 20,
+                                              "drafts": not args.no_drafts}, timeout=30)
         except urllib.error.HTTPError as e:
             if e.code == 410:
                 log("The user ended the conversation.")
@@ -1716,15 +1998,160 @@ def wait(args, extra):
         if got.get("prompts"):
             print("\n".join(got["prompts"]))
             return
-        time.sleep(1)
+        # (the server held the request until something arrived or 20 s passed: no sleep needed)
 
 
-def post(path, text):
+def has_voice(session):
+    """Claude's voice (Kokoro) is up in this session, so demos can be narrated."""
+    try:
+        with urllib.request.urlopen(f"http://localhost:{session['port']}/api/state", timeout=5) as r:
+            return json.load(r).get("voice") == "kokoro"
+    except (OSError, ValueError):
+        return False
+
+
+def has_audio(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path],
+                       capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+
+def proof(path, before=False):
+    """Every fix comes with a replay: drive the app, check what should now be true, and post the clip with a
+    ✓/✗ checklist. With --before (run before changing anything) it records the old behaviour to pair with it."""
+    session = live_session()
+    if not session:
+        sys.exit("No conversation is open.")
+    import demo  # noqa: E402
+    import hashlib
+    with open(path) as f:
+        spec = json.load(f)
+    steps = spec.get("steps", [])
+    keep = os.path.join(HOME_DIR, "proof", hashlib.sha1(os.path.abspath(path).encode()).hexdigest()[:12] + "-before.mp4")
+    out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-proof-"), "after.mp4")
+    os.makedirs(os.path.dirname(keep), exist_ok=True)
+    checks = []
+    narrate = spec.get("narrate", True) and has_voice(session)
+    ok, info = demo.run(f"http://localhost:{session['port']}", steps, keep if before else out,
+                        label="Before" if before else "After", checks=checks, narrate=narrate,
+                        intro=(spec.get("before_intro") or "Here's how it works right now, before the fix.") if before
+                        else (spec.get("after_intro") or "And here it is with the fix."),
+                        outro="" if before else spec.get("outro", ""))
+    if not ok:
+        sys.exit(f"Proof run failed: {info}")
+    if before:
+        log(f"Recorded how it is now ({info}). Make the change, then run --proof {path} again.")
+        return
+    video = out
+    paired = os.path.isfile(keep)
+    narrated = paired and has_audio(keep) and has_audio(out)
+    if narrated:  # narrated: before, then after (one voice at a time)
+        both = os.path.join(os.path.dirname(out), "before-after.mp4")
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", keep, "-i", out, "-filter_complex",
+                            "[0:v]scale=-2:720,setsar=1,fps=30[v0];[1:v]scale=-2:720,setsar=1,fps=30[v1];"
+                            "[v0][0:a][v1][1:a]concat=n=2:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]",
+                            "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                            "-c:a", "aac", "-movflags", "+faststart", both], capture_output=True, text=True)
+        if r.returncode == 0:  # measured like every clip: the halves end to end, picture and voice together
+            import demo as _d
+            dur = lambda f: float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f],
+                                                 capture_output=True, text=True).stdout.strip() or 0)
+            problem = _d.check_clip(both, dur(keep) + dur(out))
+            if problem:
+                sys.exit(f"The before/after clip came out wrong, so it wasn't posted: {problem}")
+        if r.returncode == 0:
+            video = both
+        else:
+            paired = narrated = False
+        try:
+            os.remove(keep)
+        except OSError:
+            pass
+    elif paired:  # before | after, side by side, both scaled to the same height
+        both = os.path.join(os.path.dirname(out), "before-after.mp4")
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", keep, "-i", out, "-filter_complex",
+                            "[0:v]scale=-2:720,pad=iw+16:ih:0:0:color=0x0b0d12[a];[1:v]scale=-2:720[b];[a][b]hstack=inputs=2,"
+                            "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                            "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", both],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            video = both
+        else:
+            paired = False
+        try:
+            os.remove(keep)
+        except OSError:
+            pass
+    passed = all(c["ok"] for c in checks)
+    claim = spec.get("claim") or "the change"
+    head = (f"**✓ Verified: {claim}**" if passed and checks else f"**✗ Not verified yet: {claim}**" if checks
+            else f"**Replay: {claim}**")
+    lines = [head, ""]
+    if narrated:
+        lines += ["Before, then after, narrated.", ""]
+    elif paired:
+        lines += ["Before on the left, after on the right.", ""]
+    for c in checks:
+        lines.append(f"- {'✓' if c['ok'] else '✗'} {c['what']}" + ("" if c["ok"] else
+                     (" (not found)" if c["got"] is None else f" (it shows “{c['got']}”)")))
+    if spec.get("reply"):
+        lines += ["", spec["reply"]]
+    api(session, "/api/reply", {"text": "\n".join(lines).strip(), "video": video})
+    log(("All checks passed" if passed else "A check failed") + f" ({info}). Posted the proof clip.")
+    if not passed:
+        sys.exit(1)
+
+
+def ui_eval(session, expr):
+    ws = cdp.WS(cdp.recorder_page(f"http://localhost:{session['port']}"), timeout=10)
+    try:
+        r = ws.call("Runtime.evaluate", expression=f"(async () => JSON.stringify(await {expr}))()", awaitPromise=True, returnByValue=True)
+    finally:
+        ws.close()
+    if "exceptionDetails" in r:
+        raise RuntimeError(r["exceptionDetails"].get("exception", {}).get("description", "error").split("\n")[0])
+    return json.loads(r["result"]["value"])
+
+
+def ui_show(session, label, note=""):
+    """Show me where: open whichever menu holds LABEL (one submenu deep too), then ring it in the page.
+    Menus that turn out not to hold it are closed again."""
+    low = label.lower()
+    menus = lambda: [c for c in ui_eval(session, "window.__uiAgent.snapshot()") if c.get("component") == "menu"]
+    def setopen(ref, v):
+        ui_eval(session, "window.__uiAgent.act(" + json.dumps({"steps": [{"ref": ref, "action": "setOpen", "args": [v]}]}) + ")")
+        time.sleep(0.25)
+    def shown():  # is it a visible item of an open menu, or a control in its own right?
+        return any(c.get("open") and any(low in b.lower() for b in (c.get("buttons") or [])) for c in menus())
+    try:
+        top = menus()
+        if not shown() and not any(low == (c.get("label") or "").lower() for c in top):
+            for m in [c for c in top if not c.get("open")]:
+                setopen(m["ref"], True)
+                if shown():
+                    break
+                found = False
+                for sub in [c for c in menus() if not c.get("open")]:
+                    setopen(sub["ref"], True)
+                    if shown():
+                        found = True
+                        break
+                    setopen(sub["ref"], False)
+                if found:
+                    break
+                setopen(m["ref"], False)
+    except Exception as e:  # the bridge didn't answer: ring it anyway if it's on screen
+        log(f"(menus left as they are: {e})")
+    api(session, "/api/spotlight", {"label": label, "note": note})
+    print(f"Showing “{label}”" + (f": {note}" if note else ""))
+
+
+def post(path, text, **extra):
     session = live_session()
     if not session:
         sys.exit("No conversation is open.")
     try:
-        res = api(session, path, {"text": text})
+        res = api(session, path, {"text": text, **extra})
     except urllib.error.HTTPError as e:
         sys.exit(f"Not posted: {e.code} {e.read().decode(errors='replace')}")
     if path == "/api/reply" and not res.get("pageOpen"):
@@ -1735,15 +2162,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-root", default=os.path.expanduser("~/.show-and-tell/recordings"))
     ap.add_argument("--no-open", action="store_true", help="don't open the browser automatically")
+    ap.add_argument("--no-drafts", action="store_true", help="don't hand over a draft of a clip while it's still recording")
     ap.add_argument("--keep", action="store_true", help="keep the recordings when the conversation ends")
     ap.add_argument("--reply", metavar="TEXT", help='post a reply into the thread ("-" reads stdin)')
+    ap.add_argument("--interim", action="store_true", help="with --reply: reply first, then keep working (the message stays 'on it')")
     ap.add_argument("--status", metavar="TEXT", help="show what you're working on")
     ap.add_argument("--canvas", metavar="FILE|URL", help="show an HTML page, an image, or a URL (like a dev server) in the Canvas tab")
     ap.add_argument("--title", default="", help="with --canvas or --save: a short title for it")
     ap.add_argument("--save", nargs="?", const="", metavar="FILE", help="keep a page in the saved library (⌘K on the page): FILE, or what's on the Canvas now")
     ap.add_argument("--demo", metavar="FILE", help='Claude shows you back: play {"steps": [...], "reply": "…"} in the Canvas, record it, post it')
     ap.add_argument("--point", metavar="JSON", help='draw rings on the stage: [{"selector": "#b", "label": "this"}] or [{"x": 40, "y": 60, "label": "…"}]; "[]" clears')
+    ap.add_argument("--ui", nargs="+", metavar="ARG", help='operate the page\'s UI SDK components: "snapshot" lists them '
+                    '(state and actions); "act \'[{"ref": "Hands-free", "action": "toggle"}]\'" runs steps')
     ap.add_argument("--end", action="store_true", help="end the conversation")
+    ap.add_argument("--proof", metavar="FILE", help='prove a change works: play {"steps": [...with "expect" checks], "claim": "…"} '
+                    'in the Canvas, record it, and post it with a ✓/✗ checklist (exits 1 if a check fails). '
+                    'Run it with --before first, before changing anything, for a before/after clip side by side')
+    ap.add_argument("--before", action="store_true", help="with --proof: record how it is now (kept, not posted)")
     ap.add_argument("--force", action="store_true", help="with --end: end even while a demo take is recording")
     ap.add_argument("--serve", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("extra", nargs=argparse.REMAINDER, help="args after -- go to process_video.py")
@@ -1753,7 +2188,7 @@ def main():
     if args.serve:
         return serve(args, extra)
     if args.reply is not None:
-        return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply)
+        return post("/api/reply", sys.stdin.read() if args.reply == "-" else args.reply, **({"interim": True} if args.interim else {}))
     if args.status is not None:
         return post("/api/status", args.status)
     if args.demo:
@@ -1764,11 +2199,45 @@ def main():
         with open(args.demo) as f:
             spec = json.load(f)
         out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-demo-"), "demo.mp4")
-        ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out)
+        ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out,
+                            narrate=spec.get("narrate", True) and has_voice(session),
+                            intro=spec.get("intro", ""), outro=spec.get("outro", ""))
         if not ok:
             sys.exit(f"Demo failed: {info}")
         api(session, "/api/reply", {"text": spec.get("reply") or "Here's how it goes:", "video": out})
         log(f"Posted the demo clip ({info}).")
+        return
+    if args.proof:
+        return proof(args.proof, args.before)
+    if args.ui:
+        # UI SDK's agent bridge (recorder/app/src/agent.ts), reached through the recorder Chrome's DevTools:
+        # components by name, changed through their own APIs (not simulated clicks).
+        session = live_session()
+        if not session:
+            sys.exit("No conversation is open.")
+        verb, rest = args.ui[0], args.ui[1:]
+        if verb == "show" and rest:
+            return ui_show(session, rest[0], rest[1] if len(rest) > 1 else "")
+        if verb == "snapshot":
+            expr = "window.__uiAgent.snapshot()"
+        elif verb == "act" and rest:
+            try:
+                steps = json.loads(rest[0])
+            except ValueError as e:
+                sys.exit(f"--ui act needs JSON steps: {e}")
+            expr = "window.__uiAgent.act(" + json.dumps({"steps": steps if isinstance(steps, list) else [steps]}) + ")"
+        else:
+            sys.exit('--ui snapshot, or --ui act \'[{"ref": "…", "action": "…", "args": […]}]\'')
+        try:
+            ws = cdp.WS(cdp.recorder_page(f"http://localhost:{session['port']}"), timeout=10)
+            r = ws.call("Runtime.evaluate", expression=f"(async () => {{ if (!window.__uiAgent) throw new Error('no UI SDK bridge on this page (is it still loading?)'); return JSON.stringify(await {expr}); }})()",
+                        awaitPromise=True, returnByValue=True)
+            ws.close()
+        except Exception as e:
+            sys.exit(f"Couldn't reach the recorder page: {e}")
+        if "exceptionDetails" in r:
+            sys.exit("UI SDK said: " + r["exceptionDetails"].get("exception", {}).get("description", "error").split("\n")[0])
+        print(json.dumps(json.loads(r["result"]["value"]), indent=1))
         return
     if args.point is not None:
         session = live_session()

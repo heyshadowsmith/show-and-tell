@@ -6,7 +6,8 @@ can be checked against them.
 
 ```sh
 npm install            # once: Playwright (uses your installed Google Chrome; no browser download)
-npm run test:e2e       # headless, 3 at a time, ~4 minutes
+npm run build          # the Vue app, into recorder/dist
+npm run test:e2e      # the whole suite against the built app; ~6 minutes
 npm run test:e2e:headed
 npm run test:e2e:report
 ```
@@ -46,6 +47,9 @@ is emptied at the start of each run and after each test.
 | `drawing.spec.ts` | ✏︎ marks on the Canvas matched to elements (with the screenshot and the note), Clear/Done/Esc, ⌘Enter, marks dropped with a new page, the Sketch board |
 | `header.spec.ts` | the toolbar's icons and tooltips, Save (the star), the ⌘K switcher (filter, open, remove twice), focus mode |
 | `live-update.spec.ts` | the page updating itself: styles in place, other edits reload but never mid-clip |
+| `openui.spec.ts` | (Vue) OpenUI pages: native rendering, streaming statement by statement, Pick, edits in place, plan/code/Html, errors |
+| `dev-reload.spec.ts` | (Vue) `SHOW_AND_TELL_UI=dev`: the app from Vite's dev server; an edit hot-reloads without dropping the share |
+| `latency.spec.ts` | (Vue) push, not poll: reply → page and message → listener in milliseconds, the polling fallback, interim replies, the instant skeleton, drafts while recording |
 | `session.spec.ts` | closing ends the conversation, reload keeps it, ending and rejoining a restart, `--demo` playback, `process_video.py` on a file |
 
 Not covered, because they need a real Mac session rather than a browser: the native overlay

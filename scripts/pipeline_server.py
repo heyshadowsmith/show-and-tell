@@ -12,7 +12,7 @@ is still being processed); every answer is one JSON line on stdout carrying the 
 Live screenshots, while a clip is still recording:
 
   {"id": "s7", "op": "shots_start", "video": ".../screen.webm", "out": DIR,
-   "threshold": 0.02, "mask": null, "max_width": 1600}
+   "threshold": 0.02, "mask": null, "max_width": 1280}
       follows the growing recording into one ffmpeg, finding the moments the screen changed
       and keeping a full-size JPEG of every sample in DIR/.samples
   {"id": "s7", "op": "shots_finish"}   (after the last chunk is written)
@@ -112,7 +112,7 @@ def handle(job):
     try:
         if op == "shots_start":
             LIVE[jid] = LiveShots(job["video"], job["out"], float(job.get("threshold") or 0.02),
-                                  job.get("mask"), int(job.get("max_width") or 1600))
+                                  job.get("mask"), int(job.get("max_width") or 1280))
             return
         if op == "shots_finish":
             live = LIVE.pop(jid, None)

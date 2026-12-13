@@ -74,6 +74,9 @@ Start by reading, in this order:
 - House style: dark (`#0b0d12`, cards `#12151c`, borders `#262a33`), lime
   `#c4f141` leads, muted text `#9aa0aa`, system-ui, rounded 12–14px cards. Calm
   pages: no text boxes, no decorative outlines, at most one or two rings.
+- Write page copy and demo narration like a person: follow the humanizer skill
+  (`~/.claude/skills/humanizer/SKILL.md`). Plain titles, the point first, no
+  not-X-but-Y contrasts, one-line closers, forced triads or stock words.
 - Don't reply in the chat or start or end the conversation: the main session owns
   `--reply`, `--status`, `--end` and the listener. You may use `--canvas`,
   `--point` and `--demo` (a demo posts its clip as a reply; that's expected).

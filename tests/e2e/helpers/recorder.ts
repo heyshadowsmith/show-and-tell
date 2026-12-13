@@ -10,6 +10,8 @@ import path from 'node:path';
 export const ROOT = path.resolve(__dirname, '..', '..', '..');
 export const SCRIPTS = path.join(ROOT, 'scripts');
 export const FIXTURES = path.join(ROOT, 'tests', 'e2e', 'fixtures');
+/** Which recorder page the tests run against: the Vue app (the default) or the classic page. */
+export const UI = (process.env.SHOW_AND_TELL_UI || 'vue') as 'vue' | 'dev';
 const TMP = path.join(ROOT, 'tests', 'e2e', '.tmp');
 
 export async function freePort(): Promise<number> {
@@ -54,16 +56,21 @@ export class Recorder {
       SHOW_AND_TELL_NO_NATIVE: '1',
       SHOW_AND_TELL_TEST: '1',
       SHOW_AND_TELL_NO_BROWSER: '1',  // never open or relaunch a real Chrome window
+      SHOW_AND_TELL_UI: UI,
+      SHOW_AND_TELL_NO_TTS: '1',  // Claude's voice (Kokoro) only in the test that asks for it (extraEnv)
       ...(this.recorderDir ? { SHOW_AND_TELL_RECORDER_DIR: this.recorderDir } : {}),
+      ...this.extraEnv,
       CLAUDE_CODE_SESSION_ID: '',
     };
   }
 
   /** Start the server. `like` reuses another server's port, home and CDP port: a restart of the same conversation. */
   recorderDir = '';
+  extraEnv: Record<string, string> = {};
   dir = '';
 
-  async start(opts: { keep?: boolean; like?: Recorder; recorderCopy?: boolean } = {}) {
+  async start(opts: { keep?: boolean; like?: Recorder; recorderCopy?: boolean; env?: Record<string, string> } = {}) {
+    this.extraEnv = opts.env || {};
     fs.mkdirSync(TMP, { recursive: true });
     const dir = this.dir = fs.mkdtempSync(path.join(TMP, 'run-'));
     this.home = opts.like?.home || path.join(dir, 'home');

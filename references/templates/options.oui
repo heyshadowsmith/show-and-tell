@@ -1,0 +1,6 @@
+root = Board("TITLE: a question, e.g. Three directions for the hero", "One line of context.", [grid, rec])
+grid = Grid(3, [a, b, c])
+a = Option("A", "NAME", "one-line vibe", [Text("What it is, in a sentence."), ProsCons("its strength", "its weakness")], "TOPIC: option A, NAME")
+b = Option("B", "NAME", "one-line vibe", [Text("What it is, in a sentence."), ProsCons("its strength", "its weakness")], "TOPIC: option B, NAME")
+c = Option("C", "NAME", "one-line vibe", [Text("What it is, in a sentence."), ProsCons("its strength", "its weakness")], "TOPIC: option C, NAME")
+rec = Recommendation("WHICH and why, in one sentence.", "TOPIC: go with X", "Go with X")

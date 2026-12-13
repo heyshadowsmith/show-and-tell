@@ -1,0 +1,5 @@
+root = Board("TITLE: e.g. 8 ways to make search faster", "Sized by impact and effort.", [matrix, bars, tabs, rec])
+matrix = Matrix([{label: "1 IDEA", x: 20, y: 80}, {label: "2 IDEA", x: 70, y: 90}, {label: "3 IDEA", x: 30, y: 30, tone: "muted"}], "Impact against effort")
+bars = Bars([{label: "1 IDEA", value: 10, note: "what it saves"}, {label: "2 IDEA", value: 6, note: "what it saves"}], "What each saves")
+tabs = Tabs([{label: "Quick wins", children: [List(["1 IDEA: one line"])]}, {label: "Big wins", children: [List(["2 IDEA: one line"])]}])
+rec = Recommendation("Do 1 first, then 2.", "TOPIC: do 1, then 2", "Do it in that order")
