@@ -5,6 +5,7 @@ import { ui } from '../store';
 import { toggleMark } from '../composables/markup';
 import { toggleFocus } from '../composables/page';
 import { saveCanvas } from '../composables/saved';
+import { inApp, terminal, toggleTerminal } from '../composables/terminal';
 import Tip from './Tip.vue';
 
 const hasPage = computed(() => !!ui.canvas.now);
@@ -40,6 +41,11 @@ const lit = (on: boolean) => (on ? { color: 'var(--ui-primary)', borderColor: 'v
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.8 6.6 19.6l1.1-6L3.2 9.4l6.1-.8z"/></svg>
           <span id="saveLabel" class="sr-only">{{ ui.saved ? 'Saved' : 'Save' }}</span>
         </button>
+        </Tip>
+        <Tip v-if="inApp" text="Terminal (⌃`)" v-slot="{ props }">
+          <button v-bind="props" id="hdTerm" type="button" class="ht" aria-label="Terminal" :aria-pressed="terminal.open" :style="lit(terminal.open)" @click="toggleTerminal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>
+          </button>
         </Tip>
       </div>
     </div>

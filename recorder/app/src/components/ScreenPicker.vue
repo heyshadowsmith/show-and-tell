@@ -6,6 +6,9 @@ import { computed, ref, watch } from 'vue';
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/vue/dialog';
 import { ui, post, toast } from '../store';
 import { useNative, chromePicker } from '../composables/recorder';
+import { inApp } from '../composables/terminal';
+
+const theirs = inApp ? 'the Mac’s picker' : "Chrome's picker";
 
 type Src = { id: number; name?: string; title?: string; app?: string; w: number; h: number; thumb: string; here?: boolean };
 const open = computed({ get: () => ui.screenPicker.open, set: (v: boolean) => { ui.screenPicker.open = v; } });
@@ -64,13 +67,13 @@ const card = 'group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl bord
         </div>
         <div v-else-if="state === 'permission'" class="flex flex-col items-start gap-3 py-4 text-sm">
           <b class="text-[15px]">Allow “Show &amp; Tell” to record your screen</b>
-          <span class="text-muted">It's the small helper that shares a screen or window without Chrome's picker. Turn it on in System Settings › Privacy &amp; Security › Screen Recording (macOS may ask you to quit and reopen it), then check again.</span>
+          <span class="text-muted">It's the small helper that shares a screen or window without {{ theirs }}. Turn it on in System Settings › Privacy &amp; Security › Screen Recording (macOS may ask you to quit and reopen it), then check again.</span>
           <div class="flex gap-2">
             <button id="spSettings" type="button" class="cursor-pointer rounded-full border-0 bg-lime px-4 py-2 text-sm font-bold text-bg" @click="settings">Open System Settings</button>
             <button type="button" class="cursor-pointer rounded-full border border-line bg-transparent px-4 py-2 text-sm font-semibold text-ink hover:border-lime" @click="load">Check again</button>
           </div>
         </div>
-        <p v-else-if="state === 'none'" class="m-0 py-6 text-sm text-muted">The screen helper isn't available here, so Chrome's picker is the way to share.</p>
+        <p v-else-if="state === 'none'" class="m-0 py-6 text-sm text-muted">The screen helper isn't available here, so {{ theirs }} is the way to share.</p>
         <template v-else>
           <h3 class="m-0 mb-2 text-[11px] font-semibold uppercase tracking-[.08em] text-muted">Screens</h3>
           <div class="mb-5 grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
@@ -90,7 +93,7 @@ const card = 'group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl bord
       </div>
       <div class="flex items-center border-t border-line px-5 py-2.5 text-xs text-muted">
         <span v-if="ui.screenName">Sharing now: <b class="text-ink">{{ ui.screenName }}</b></span>
-        <button id="spChrome" type="button" class="ml-auto cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 text-xs text-muted underline-offset-2 hover:text-ink hover:underline" @click="open = false; chromePicker()">Use Chrome's picker instead</button>
+        <button id="spChrome" type="button" class="ml-auto cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 text-xs text-muted underline-offset-2 hover:text-ink hover:underline" @click="open = false; chromePicker()">Use {{ theirs }} instead</button>
       </div>
     </DialogContent>
   </Dialog>

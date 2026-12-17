@@ -25,6 +25,20 @@ It installs ffmpeg (via Homebrew) if missing and creates a venv with
 faster-whisper. The first transcription also downloads the Whisper model
 (about 150 MB for `base`). See `references/setup.md` if something fails.
 
+## The Mac app
+
+`bash scripts/build_app.sh` builds **Show & Tell.app** and installs it in /Applications. It opens the
+recorder without a Claude session, runs the server itself, and has a terminal (⌃`) where `claude`, or the
+**Start Claude** button, starts a session that connects by itself. When the app is open:
+
+- Use the same commands as below; they find the app's conversation, from its terminal or any other. Never
+  open the recorder in Chrome.
+- Messages sent before you connected are waiting: the first listener run prints them all, oldest first.
+- Don't run `record.py --end` unless the user asks: the app starts a new, empty conversation right away.
+- The app's code is in `desktop/` (Electron; the terminal is `terminal.js`, the `claude` hook is `shell/`).
+  It runs `scripts/` and `recorder/dist` from this folder, so only changes to `desktop/` need a rebuild
+  (the user has to quit the app first).
+
 ## 2a. A video conversation (recording)
 
 The recorder is a page that stays open for the whole conversation: a recorder

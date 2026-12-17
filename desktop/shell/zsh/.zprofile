@@ -1,0 +1,4 @@
+ZDOTDIR=$ST_ZDOTDIR
+[[ -f $ZDOTDIR/.zprofile ]] && source $ZDOTDIR/.zprofile
+ST_ZDOTDIR=$ZDOTDIR
+ZDOTDIR=$ST_HERE

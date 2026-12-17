@@ -49,6 +49,18 @@ bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg, faster-whisper,
 macOS and Google Chrome. The first recording asks for Screen Recording and
 microphone access.
 
+### The Mac app
+
+```bash
+bash ~/.claude/skills/show-and-tell/scripts/build_app.sh   # needs Node; installs to /Applications
+```
+
+Open **Show & Tell** from Spotlight, Launchpad or the Dock, with no Claude session running. Record or type
+right away: messages wait until a Claude connects. Pick a folder and click **Start Claude**, or open the
+terminal (<kbd>⌃</kbd><kbd>`</kbd>) and type `claude`: it's already connected. A `claude` with a prompt
+or a subcommand runs as usual, and `command claude` always starts a plain one. Quitting the app ends the
+conversation and deletes its recordings.
+
 ## Use
 
 In Claude Code, say **"show and tell"**. The recorder opens in its own Chrome

@@ -1,0 +1,11 @@
+{
+  "name": "show-and-tell-desktop",
+  "productName": "Show & Tell",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Show & Tell Mac app: the recorder in its own window, with a terminal. Build and install it with scripts/build_app.sh.",
+  "main": "main.js",
+  "scripts": { "start": "electron ." },
+  "dependencies": { "node-pty": "1.1.0" },
+  "devDependencies": { "@electron/packager": "^20.3.1", "electron": "45.8.1" }
+}

@@ -1,0 +1,26 @@
+#!/bin/sh
+# `claude` in the Show & Tell app's terminal. A plain start (or one with only the options below) opens a
+# session that connects to the app by itself; anything else (a prompt, -p, `claude mcp`…) runs as typed.
+# `command claude` skips this.
+rec="$ST_SKILL_DIR/scripts/record.py"
+hook=1 skip=0
+for a in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  case "$a" in
+    -c|--continue) ;;
+    --model|--effort|--permission-mode|--agent|-n|--name|-r|--resume) skip=1 ;;
+    --model=*|--effort=*|--permission-mode=*|--agent=*|--name=*|--resume=*) ;;
+    *) hook=0 ;;
+  esac
+done
+command -v claude >/dev/null 2>&1 || { echo "Claude Code isn't installed (no 'claude' on your PATH): https://claude.com/claude-code" >&2; exit 127; }
+[ "$hook" = 1 ] || exec claude "$@"
+
+echo $$ > "$ST_CLAUDE_PID"   # exec keeps the process id, so the app can tell when this session ends
+# Allowed without asking: waiting for messages, replying, and the status line. Those only talk to this
+# app's own window. Everything else asks as usual.
+short=$(printf %s "$rec" | sed "s|^$HOME/|~/|")
+exec claude "/show-and-tell The Show & Tell app is already open, and this session runs in its terminal. Connect now: run \`python3 $short\` in the background and wait for my messages there. Say you're connected in one short line." \
+  "$@" --allowedTools \
+  "Bash(python3 $short)" "Bash(python3 $short --reply:*)" "Bash(python3 $short --status:*)" \
+  "Bash(python3 $rec)" "Bash(python3 $rec --reply:*)" "Bash(python3 $rec --status:*)"

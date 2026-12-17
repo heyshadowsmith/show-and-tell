@@ -25,6 +25,9 @@
     "@openuidev/vue-lang": "^1.3.0",
     "@ui-sdk/core": "^0.1.0-beta.25",
     "@ui-sdk/vue": "^0.1.0-beta.25",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-web-links": "^0.12.0",
+    "@xterm/xterm": "^6.0.0",
     "vue": "^3.5.47",
     "zod": "^4.6.7"
   }
