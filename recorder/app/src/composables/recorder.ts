@@ -2,6 +2,7 @@
 // and hands-free. Ported from the classic page; streams are plain variables (not reactive) on purpose.
 import { watch } from 'vue';
 import { ui, server, post, toast, alertMsg, fmt, poll, onState } from '../store';
+import { inApp } from './terminal';
 
 export let screenStream: MediaStream | null = null;
 export let micStream: MediaStream | null = null;
@@ -59,6 +60,10 @@ export async function setup(auto?: boolean) {
   const def = await fetch('/api/screen/default').then((r) => r.json()).catch(() => null);
   if (def?.url) { await useNative({ url: def.url, name: def.name || 'Screen', kind: def.kind || 'display' }); return; }
   if (def && def.none !== 'no screen bridge') { ui.screenPicker.open = true; return; }   // pick one (or allow the helper)
+  await browserShare(auto);
+}
+/** Share through the browser's own picker (macOS's picker, in the app). */
+async function browserShare(auto?: boolean) {
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({
       video: { ...captureConstraints(CAPTURE_FPS.idle), displaySurface: 'monitor', cursor: 'always' } as MediaTrackConstraints, audio: false,
@@ -101,6 +106,12 @@ export async function reopenWithPicker() {
 }
 /** Chrome's picker: the recorder's Chrome picks the saved source by itself, so it reopens with its picker. */
 export async function chromePicker() {
+  if (inApp) {  // the app's picker can open any time: no restart
+    if (clip || take) return toast('Stop recording first, then change the screen');
+    ui.screenPicker.open = false;
+    changeScreen();
+    return browserShare();
+  }
   toast('Reopening so you can pick a screen or window…');
   await post('/api/change-screen');
 }

@@ -80,7 +80,7 @@ if args.contains("--list") {
             let app = w.owningApplication?.applicationName ?? ""
             let title = w.title ?? ""
             if app.isEmpty || w.owningApplication?.processID == me || (title.isEmpty && app != "Finder") { continue }
-            if title == "Show & Tell" && app == "Google Chrome" { continue }   // the recorder itself
+            if title == "Show & Tell" && (app == "Google Chrome" || app == "Show & Tell") { continue }   // the recorder itself
             // "here": on this desktop. A window on another desktop shares fine, but its picture only comes
             // once it's on screen (macOS doesn't draw windows on other desktops).
             windows.append(["id": Int(w.windowID), "title": title.isEmpty ? app : title, "app": app, "w": Int(w.frame.width), "h": Int(w.frame.height), "here": w.isOnScreen,

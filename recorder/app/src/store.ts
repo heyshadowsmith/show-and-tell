@@ -14,6 +14,7 @@ export type Mark = { selector?: string; x?: number; y?: number; label?: string }
 export type ServerState = {
   messages: Message[]; status: string; progress: Step[]; ended: boolean; canvas: Canvas | null;
   points: { version: number; marks: Mark[] }; claudeListening: boolean; hotkey: number;
+  claudeAway?: boolean;  // no Claude has listened for minutes, or ever
   spotlight?: { version: number; label: string; note: string } | null;
   editKey?: { n: number; down: boolean } | null;
   voice?: string;  // 'kokoro' when the server can speak for Claude (else the Mac's voices)

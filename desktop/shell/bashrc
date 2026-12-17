@@ -1,0 +1,4 @@
+# The app's terminal starts bash with this: the user's own login files, then the `claude` function.
+[ -f /etc/profile ] && . /etc/profile
+for f in ~/.bash_profile ~/.bash_login ~/.profile; do [ -f "$f" ] && { . "$f"; break; }; done
+claude() { "$ST_SHIM/st-claude" "$@"; }

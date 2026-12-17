@@ -63,6 +63,10 @@ HOME_DIR = os.environ.get("SHOW_AND_TELL_HOME") or TOOLS_DIR
 NO_NATIVE = bool(os.environ.get("SHOW_AND_TELL_NO_NATIVE"))
 TEST_HOOKS = bool(os.environ.get("SHOW_AND_TELL_TEST"))
 NO_BROWSER = bool(os.environ.get("SHOW_AND_TELL_NO_BROWSER"))
+# The Mac app (desktop/) started this server and shows the page in its own window, so Chrome is never opened.
+# session.json says so too, for a record.py run from any other terminal while the app is open.
+IN_APP = bool(os.environ.get("SHOW_AND_TELL_APP"))
+APP_ID = "dev.show-and-tell.app"
 # Which recorder page to serve: "vue" (recorder/dist, the Vue app, built from recorder/app and committed,
 # so using the skill needs no Node) or "dev" (the app from Vite's dev server, with hot reload: run
 # `npm run dev` too).
@@ -78,6 +82,7 @@ CAMERA_BIN = "" if NO_NATIVE else os.path.join(TOOLS_DIR, "bin", "camera")
 PORT = int(os.environ.get("SHOW_AND_TELL_PORT") or 47615)
 CHROME = "/Applications/Google Chrome.app"
 PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been seen for this long
+CLAUDE_AWAY = 5 * 60  # no listener for this long (or ever): the app offers to start Claude
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
 LOCK = threading.Lock()
@@ -1260,6 +1265,7 @@ def public_state():
                        **({"kind": "openui"} if str(c.get("file", "")).endswith(".oui") else {})} if c else None,
             "points": S["points"],
             "claudeListening": time.time() - S["claude_seen"] < 4,
+            "claudeAway": time.time() - S["claude_seen"] > CLAUDE_AWAY,
             "hotkey": S.get("hotkey") or 0, "spotlight": S.get("spotlight"), "editKey": S.get("editKey"),
             "voice": "kokoro" if TTS_READY.get("ok") else ""}
 
@@ -1415,7 +1421,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/ping":
             takes = sum(1 for t in TAKES.values() if not t["ready"] and time.time() - t.get("last", t["created"]) < 15)
             return self._send(200, {"ok": True, "pid": os.getpid(), "pageSeen": S["page_seen"], "pagePolled": S.get("page_polled", False),
-                                    "takes": takes, **({"relaunched": S.get("relaunched", 0)} if TEST_HOOKS else {})})
+                                    "takes": takes, "ended": S["ended"],
+                                    "recording": any(m.get("state") == "recording" for m in S["messages"]), **({"relaunched": S.get("relaunched", 0)} if TEST_HOOKS else {})})
         if path == "/api/saved":
             return self._send(200, {"items": saved_list()})
         if path == "/api/state":
@@ -2021,7 +2028,7 @@ def serve(args, extra):
         status_overlay("idle")
     threading.Thread(target=overlays, daemon=True).start()
     threading.Thread(target=status_watch, daemon=True).start()
-    write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir})
+    write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir, "cdp": cdp.PORT, "app": IN_APP})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:
         server.serve_forever()
@@ -2052,6 +2059,7 @@ def live_session():
         with open(SESSION_PATH) as f:
             session = json.load(f)
         session["ping"] = api(session, "/api/ping", timeout=2)
+        cdp.PORT = session.get("cdp") or cdp.PORT  # the app's window and the recorder's Chrome use different ones
         return session
     except (OSError, ValueError, urllib.error.URLError, TimeoutError, ConnectionError):
         return None
@@ -2132,12 +2140,15 @@ def relaunch_chrome(url):
     open_page(url)
 
 
-def open_page(url):
+def open_page(url, app=IN_APP):
     """Open the recorder ready to record: a Chrome app window with its own profile, launched
     with a flag that picks the entire screen without the picker. The mic is asked for once;
     the profile and the fixed port keep that permission. Falls back to a normal Chrome
     window, then to the default browser."""
     if NO_BROWSER:
+        return
+    if app:
+        subprocess.run(["open", "-b", APP_ID], capture_output=True)
         return
     if sys.platform == "darwin" and os.path.isdir(CHROME):
         r = subprocess.run(["open", "-na", CHROME, "--args",
@@ -2186,7 +2197,7 @@ def wait(args, extra):
         else:
             session["ping"]["pageSeen"] = 0
     if not args.no_open and (new or time.time() - session["ping"].get("pageSeen", 0) > 8):
-        open_page(url)  # first run, or the tab was closed
+        open_page(url, bool(session.get("app")))  # first run, or the tab was closed
     log(f"Waiting for the next message at {url}")
     while True:
         try:

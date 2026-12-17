@@ -12,12 +12,15 @@ import CamSource from './CamSource.vue';
 import { bindPreview } from '../composables/camera';
 import Thread from './Thread.vue';
 import Dock from './Dock.vue';
+import ConnectClaude from './ConnectClaude.vue';
+import { inApp, needsClaude, terminal } from '../composables/terminal';
 
 const preview = ref<HTMLVideoElement | null>(null);
 onMounted(() => bindPreview(preview.value));
 const working = computed(() => server.messages.some((m) => m.state === 'claimed'));
 const takeOn = computed(() => { void ui.take.on; return takeRunning(); });
-const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Connecting…' : working.value ? 'Working' : server.claudeListening ? 'Listening' : 'Busy, back soon'));
+const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Connecting…' : working.value ? 'Working' : server.claudeListening ? 'Listening'
+  : needsClaude.value ? 'No Claude yet' : inApp && terminal.claude && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
 </script>
 
 <template>
@@ -65,6 +68,7 @@ const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Conn
         <CamSource />
       </div>
     </div>
+    <ConnectClaude v-if="needsClaude" />
     <Thread />
     <Dock />
   </aside>
