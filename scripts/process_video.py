@@ -304,9 +304,21 @@ def load_model(model_name):
     return _MODELS[model_name]
 
 
+def decode_audio(path, rate=16000):
+    """The audio as 16 kHz mono float32, decoded by ffmpeg. faster-whisper would decode a path with PyAV,
+    whose API keeps changing (PyAV 19 dropped the metadata_errors argument faster-whisper 1.2 passes),
+    so we hand it samples instead and never depend on PyAV's version."""
+    res = subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-vn", "-ac", "1", "-ar", str(rate),
+                          "-f", "f32le", "-"], capture_output=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg could not read the audio in {path}: {res.stderr.decode(errors='replace').strip()}")
+    return np.frombuffer(res.stdout, dtype=np.float32)
+
+
 def transcribe(audio_source, model_name, language):
     model = load_model(model_name)
-    segments, info = model.transcribe(audio_source, language=language, vad_filter=True)
+    audio = decode_audio(audio_source) if isinstance(audio_source, (str, os.PathLike)) else audio_source
+    segments, info = model.transcribe(audio, language=language, vad_filter=True)
     out = [{"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()} for s in segments]
     return out, info.language
 

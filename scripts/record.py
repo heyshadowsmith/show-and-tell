@@ -26,6 +26,7 @@ it ends, unless --keep was given when it started. Per clip:
 """
 import argparse
 import base64
+import contextlib
 import datetime
 import glob
 import http.server
@@ -35,6 +36,7 @@ mimetypes.add_type("text/plain", ".oui")  # OpenUI Lang pages for the Canvas
 import os
 import queue
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -58,7 +60,17 @@ RECORDER_DIR = os.environ.get("SHOW_AND_TELL_RECORDER_DIR") or os.path.join(os.p
 # the port and the CDP port, so a test server never touches a real conversation. SHOW_AND_TELL_NO_NATIVE skips
 # the native overlay and iPhone bridge (no global hotkeys, no windows); SHOW_AND_TELL_TEST adds test-only hooks.
 TOOLS_DIR = os.path.expanduser("~/.show-and-tell")
-VENV_PY = os.path.join(TOOLS_DIR, "venv", "bin", "python")
+# Inside the Mac app, this folder is the app's runtime: Python with its packages in python/, and ffmpeg,
+# ffprobe, whisper-server and the Swift helpers, already built, in bin/ (scripts/build_dmg.sh). Then nothing
+# comes from Homebrew, the venv or swiftc. Found from where this file really is, so it works however it's run.
+RUNTIME_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if not os.path.isfile(os.path.join(RUNTIME_DIR, "python", "bin", "python3")):
+    RUNTIME_DIR = ""
+if RUNTIME_DIR:
+    os.environ["PATH"] = os.pathsep.join([os.path.join(RUNTIME_DIR, "bin"), os.path.join(RUNTIME_DIR, "python", "bin"),
+                                          os.environ.get("PATH", "")])
+    os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # the app's files stay as signed
+VENV_PY = os.path.join(RUNTIME_DIR, "python", "bin", "python3") if RUNTIME_DIR else os.path.join(TOOLS_DIR, "venv", "bin", "python")
 HOME_DIR = os.environ.get("SHOW_AND_TELL_HOME") or TOOLS_DIR
 NO_NATIVE = bool(os.environ.get("SHOW_AND_TELL_NO_NATIVE"))
 TEST_HOOKS = bool(os.environ.get("SHOW_AND_TELL_TEST"))
@@ -85,7 +97,74 @@ PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been
 CLAUDE_AWAY = 5 * 60  # no listener for this long (or ever): the app offers to start Claude
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
-LOCK = threading.Lock()
+class Wake:
+    """A pipe that wakes canvas_watch() out of its kqueue wait."""
+
+    def __init__(self):
+        self.r, self.w = os.pipe()
+        os.set_blocking(self.r, False)
+        os.set_blocking(self.w, False)
+
+    def set(self):
+        try:
+            os.write(self.w, b"x")
+        except OSError:
+            pass  # already pending
+
+    def drain(self):
+        try:
+            while os.read(self.r, 64):
+                pass
+        except OSError:
+            pass
+
+
+CANVAS_WAKE = Wake()
+
+
+class StateLock:
+    """The lock around S. Leaving `with LOCK:` counts as "the state may have changed" and wakes whoever
+    waits in LOCK.wait_change() (the page's live stream, the listener, the status overlay), so they wait
+    for events instead of checking every 50 ms (energy: an idle server used to wake ~16 times a second).
+    Readers that must not wake the others use `with LOCK.quiet():`."""
+
+    def __init__(self):
+        self._cond = threading.Condition(threading.Lock())
+        self.gen = 0
+        self._canvas = None
+
+    def __enter__(self):
+        self._cond.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.gen += 1
+        canvas = S.get("canvas")
+        if canvas is not self._canvas:  # a new Canvas page: point canvas_watch() at its file
+            self._canvas = canvas
+            CANVAS_WAKE.set()
+        self._cond.notify_all()
+        self._cond.release()
+
+    @contextlib.contextmanager
+    def quiet(self):
+        with self._cond:
+            yield self
+
+    def changed(self):
+        """Inside `with LOCK.quiet():`, after changing S: wake the waiters."""
+        self.gen += 1
+        self._cond.notify_all()
+
+    def wait_change(self, since, timeout):
+        """Wait until the state changes after generation `since` (or `timeout` seconds); returns the new one."""
+        with self._cond:
+            if self.gen == since:
+                self._cond.wait(timeout)
+            return self.gen
+
+
+LOCK = StateLock()
 S = {"messages": [], "status": "", "progress": [], "ended": False, "page_seen": time.time(), "page_left": None, "canvas": None, "points": {"version": 0, "marks": []}, "claude_seen": 0.0, "next_id": 1}
 CTX = {}
 WORK = queue.Queue()
@@ -209,11 +288,36 @@ def compose(out_dir):
 
 # ---------------------------------------------------------------- overlay
 
+def prebuilt(src):
+    """The app's own build of a Swift helper (bin/overlay for overlay.swift), or ''."""
+    exe = os.path.join(RUNTIME_DIR, "bin", os.path.splitext(os.path.basename(src))[0]) if RUNTIME_DIR else ""
+    return exe if exe and os.path.isfile(exe) else ""
+
+
+def can_build():
+    return bool(prebuilt(OVERLAY_SRC) or shutil.which("swiftc"))
+
+
+def swift_build(src, out):
+    """Compile a Swift helper, or copy the app's build of it (a Mac without Xcode has no swiftc)."""
+    exe = prebuilt(src)
+    if exe:
+        try:
+            shutil.copyfile(exe, out)
+            os.chmod(out, 0o755)
+            return subprocess.CompletedProcess([], 0, "", "")
+        except OSError as e:
+            return subprocess.CompletedProcess([], 1, "", str(e))
+    if not shutil.which("swiftc"):
+        return subprocess.CompletedProcess([], 1, "", "swiftc is missing (install Xcode's command line tools)")
+    return subprocess.run(["swiftc", "-O", src, "-o", out], capture_output=True, text=True)
+
+
 def build_overlay():
     if NO_NATIVE:
         return
     """Compile overlay.swift and camera.swift once (and again when they change). Both are optional."""
-    if sys.platform != "darwin" or not shutil.which("swiftc"):
+    if sys.platform != "darwin" or not can_build():
         return
     build_camera()
     build_screen()
@@ -222,7 +326,7 @@ def build_overlay():
             return
         os.makedirs(os.path.dirname(OVERLAY_BIN), exist_ok=True)
         log("Building the overlay (clicks, pointing, drawing)...")
-        res = subprocess.run(["swiftc", "-O", OVERLAY_SRC, "-o", OVERLAY_BIN + ".tmp"], capture_output=True, text=True)
+        res = swift_build(OVERLAY_SRC, OVERLAY_BIN + ".tmp")
         if res.returncode == 0:
             os.replace(OVERLAY_BIN + ".tmp", OVERLAY_BIN)
             log("Overlay ready.")
@@ -251,7 +355,7 @@ def build_screen():
     when the source changes; its name, icon and signature are kept up to date every time. Signed ad hoc
     but identified by its bundle ID (not this build's hash), so the permission survives a rebuild.
     Optional: without it, Chrome's picker is used."""
-    if not SCREEN_APP or sys.platform != "darwin" or not shutil.which("swiftc"):
+    if not SCREEN_APP or sys.platform != "darwin" or not can_build():
         return
     if os.path.isdir(OLD_SCREEN_APP) and not os.path.exists(SCREEN_APP):
         os.rename(OLD_SCREEN_APP, SCREEN_APP)
@@ -263,7 +367,7 @@ def build_screen():
     try:
         if not (os.path.exists(exe) and os.path.getmtime(exe) >= os.path.getmtime(SCREEN_SRC)):
             os.makedirs(os.path.dirname(exe), exist_ok=True)
-            res = subprocess.run(["swiftc", "-O", SCREEN_SRC, "-o", exe + ".tmp"], capture_output=True, text=True)
+            res = swift_build(SCREEN_SRC, exe + ".tmp")
             if res.returncode != 0:
                 log("Screen bridge build failed; Chrome's picker is used.\n" + res.stderr[-800:])
                 return
@@ -405,7 +509,7 @@ def build_camera():
         if os.path.exists(CAMERA_BIN) and os.path.getmtime(CAMERA_BIN) >= os.path.getmtime(CAMERA_SRC):
             return
         os.makedirs(os.path.dirname(CAMERA_BIN), exist_ok=True)
-        res = subprocess.run(["swiftc", "-O", CAMERA_SRC, "-o", CAMERA_BIN + ".tmp"], capture_output=True, text=True)
+        res = swift_build(CAMERA_SRC, CAMERA_BIN + ".tmp")
         if res.returncode == 0:
             os.replace(CAMERA_BIN + ".tmp", CAMERA_BIN)
             log("Camera bridge ready (iPhone via Continuity Camera).")
@@ -593,9 +697,6 @@ def start_overlay(m):
                 if ev.get("type") == "send":
                     update(m["id"], stop=True)  # the page sees this and sends the clip
                     continue
-                if ev.get("type") == "discard":
-                    update(m["id"], discard=True)  # the page sees this and throws the clip away
-                    continue
                 if ev.get("type") in ("click", "dwell") and "gx" in ev:
                     # Point at code, not pixels: what element is under the pointer in the Canvas.
                     el = cdp.element_at(ev["gx"], ev["gy"], f"http://localhost:{CTX['port']}")
@@ -658,10 +759,49 @@ def status_overlay(line):
 EDGE_GLOW = bool(os.environ.get("SHOW_AND_TELL_EDGE_GLOW"))
 
 
+def canvas_watch():
+    """Wake the page's live stream the moment Claude writes the Canvas file (streaming a page in, or
+    editing it), through kqueue: no checking the file 10 times a second while a page is up. It watches
+    the file (writes, appends) and its folder (an editor that saves by replacing the file)."""
+    kq, fds, watching = select.kqueue(), [], None
+    flags = select.KQ_EV_ADD | select.KQ_EV_CLEAR
+    vnode = select.KQ_NOTE_WRITE | select.KQ_NOTE_EXTEND | select.KQ_NOTE_ATTRIB | select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME
+    kq.control([select.kevent(CANVAS_WAKE.r, select.KQ_FILTER_READ, flags)], 0, 0)
+    while not S["ended"]:
+        with LOCK.quiet():
+            c = S["canvas"] or {}
+            f = os.path.join(c["dir"], c["file"]) if c.get("dir") else None
+        evs = []
+        if f != watching or not fds:
+            for fd in fds:
+                os.close(fd)  # closing a descriptor removes its kevents
+            fds, watching = [], f
+            for path in ([f, os.path.dirname(f)] if f else []):
+                try:
+                    fd = os.open(path, 0x8000)  # O_EVTONLY: watch without keeping the volume busy
+                except OSError:
+                    continue
+                fds.append(fd)
+                kq.control([select.kevent(fd, select.KQ_FILTER_VNODE, flags, vnode)], 0, 0)
+        try:
+            # No timeout while nothing changes; 2 s only if the file isn't there yet (to retry opening it).
+            evs = kq.control(None, 8, None if len(fds) == 2 or not f else 2)
+        except (OSError, InterruptedError):
+            time.sleep(0.5)
+        CANVAS_WAKE.drain()
+        if any(e.ident != CANVAS_WAKE.r for e in evs):
+            if any(e.fflags & (select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME) for e in evs) or any(e.ident == (fds[1] if len(fds) > 1 else -1) for e in evs):
+                watching = None  # replaced or moved: open the file again
+            with LOCK:
+                pass  # wakes the live stream, which reads the new text
+
+
 def status_watch():
     """Mirror Claude's working state onto the status overlay."""
+    gen = 0
     while not S["ended"]:
-        with LOCK:
+        with LOCK.quiet():
+            gen = LOCK.gen
             working = any(m.get("state") == "claimed" for m in S["messages"])
             # The light around the screen's edge while Claude works is off: the page's own line across
             # the top of the Canvas says it (one loader, not two). EDGE_GLOW brings it back.
@@ -671,7 +811,7 @@ def status_watch():
         if want != STATUS["shown"] and (working or STATUS["proc"]):
             if status_overlay(want):
                 STATUS["shown"] = want
-        time.sleep(0.3)
+        LOCK.wait_change(gen, 2)  # wakes on a change; every 2 s it checks the overlay is still there
     proc = STATUS["proc"]
     if proc and proc.poll() is None:
         try:
@@ -939,7 +1079,7 @@ def tts_ok():
         return False
     if not all(os.path.isfile(os.path.join(KOKORO_DIR, f)) for f in ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")):
         return False
-    return bool(glob.glob(os.path.join(TOOLS_DIR, "venv", "lib", "python*", "site-packages", "kokoro_onnx")))
+    return bool(glob.glob(os.path.join(os.path.dirname(os.path.dirname(VENV_PY)), "lib", "python*", "site-packages", "kokoro_onnx")))
 
 
 def tts_say(text, voice="", speed=1.05):
@@ -1087,7 +1227,7 @@ def new_message(**fields):
     return m
 
 
-PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard", "take",
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "take",
           "output", "code", "steps")
 RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
@@ -1440,24 +1580,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            last, beat, page_sig = None, time.time(), None
+            last, beat, page_sig, gen = None, time.time(), None, -1
             with LOCK:  # a page (re)connecting is back: undo a "closing" from its reload
                 S["page_seen"], S["page_left"], S["page_polled"] = time.time(), None, True
             try:
                 while True:
-                    with LOCK:
+                    with LOCK.quiet():
                         if not S["page_left"]:  # once the page said it's closing, let the watchdog end it
                             S["page_seen"] = time.time()
+                        gen = LOCK.gen
                         now = json.dumps(public_state())
                         ended = S["ended"]
+                        c = S["canvas"] or {}
                     if now != last:
                         self.wfile.write(b"data: " + now.encode() + b"\n\n")
                         self.wfile.flush()
                         last, beat = now, time.time()
                     # The Canvas page's own text, the moment its file changes (Claude streaming or editing
                     # it): the page draws from this instead of re-reading the file every 300 ms.
-                    with LOCK:
-                        c = S["canvas"] or {}
+                    if True:
                         f = os.path.join(c["dir"], c["file"]) if c.get("dir") else None
                         ver = c.get("version")
                     if f:
@@ -1477,7 +1618,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self.wfile.write(b": ping\n\n"); self.wfile.flush(); beat = time.time()
                     if ended:
                         return
-                    time.sleep(0.05)
+                    # Wait for a change instead of checking every 50 ms; canvas_watch() turns a write to
+                    # the Canvas file into one. (A change made outside the lock shows within 0.5 s.)
+                    LOCK.wait_change(gen, 0.5)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
         if path == "/claude-spark.png":
@@ -1702,22 +1845,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     S["messages"].remove(m)
                 shutil.rmtree(m["dir"], ignore_errors=True)
             return self._send(200, {"ok": True})
-        if path == "/api/dock":
-            # Where the page's Discard and Send buttons are on screen, so the overlay's
-            # floating copies sit exactly on top of them.
-            m = self._msg(url.query)
-            proc = m and m.get("_overlay")
-            try:
-                nums = [float(v) for v in json.loads(body or b"[]")][:8]
-            except (ValueError, TypeError):
-                nums = []
-            if proc and proc.poll() is None and len(nums) == 8:
-                try:
-                    proc.stdin.write("dock " + " ".join(f"{v:.1f}" for v in nums) + "\n")
-                    proc.stdin.flush()
-                except OSError:
-                    pass
-            return self._send(200, {"ok": True})
         if path == "/api/toast":
             # Page notices show in the screen's bottom-left corner; the page shows its own if this fails.
             text = str(json.loads(body or b"{}").get("text") or "").strip()[:120]
@@ -1820,8 +1947,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Long-poll: with "wait", hold the request until a message is ready (or the time is up), so
             # the listener hears about it at once instead of checking once a second.
             deadline = time.time() + max(0.0, min(float(req.get("wait") or 0), 30.0))
+            gen = 0
             while True:
-                with LOCK:
+                with LOCK.quiet():
+                    gen = LOCK.gen
                     if S["ended"]:
                         return self._send(410, {"error": "conversation ended"})
                     S["claude_seen"] = time.time()
@@ -1832,6 +1961,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               and m.get("draft") and not m.get("draft_sent")]
                     for m in drafts:
                         m["draft_sent"] = True
+                    if drafts or ready:
+                        LOCK.changed()
                     if drafts and not ready:
                         return self._send(200, {"prompts": [m["draft"] for m in drafts], "drafts": True})
                     if ready or time.time() >= deadline:
@@ -1841,7 +1972,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if ready:
                             S["status"] = ""
                         return self._send(200, {"prompts": [m["prompt"] for m in ready]})
-                time.sleep(0.05)
+                LOCK.wait_change(gen, max(0.05, min(1.0, deadline - time.time())))
         if path == "/api/reply":
             req = json.loads(body or b"{}")
             text = (req.get("text") or "").strip()
@@ -2028,6 +2159,7 @@ def serve(args, extra):
         status_overlay("idle")
     threading.Thread(target=overlays, daemon=True).start()
     threading.Thread(target=status_watch, daemon=True).start()
+    threading.Thread(target=canvas_watch, daemon=True).start()
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir, "cdp": cdp.PORT, "app": IN_APP})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:

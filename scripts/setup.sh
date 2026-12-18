@@ -22,7 +22,7 @@ if [ ! -x "$VENV/bin/python" ]; then
 fi
 
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
-"$VENV/bin/python" -m pip install --quiet faster-whisper numpy
+"$VENV/bin/python" -m pip install --quiet faster-whisper "av<19" numpy  # av 19 breaks faster-whisper 1.2 (metadata_errors)
 
 # whisper.cpp (optional, macOS with Homebrew): transcribes on the GPU while you talk, so a clip is
 # ready almost as soon as you send it. Without it, faster-whisper does the transcript after Send.

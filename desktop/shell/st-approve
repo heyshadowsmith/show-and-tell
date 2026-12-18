@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+# Claude Code's PermissionRequest hook in the Show & Tell app: the request goes to the app's window as an
+# Allow / Deny card (desktop/approvals.js), and the answer comes back here. If the app can't be reached, or
+# the user picks "Answer in the terminal", this prints nothing and Claude Code asks in the terminal as usual.
+import json, os, socket, sys
+
+def main():
+    sock = os.environ.get("ST_APPROVE_SOCK", "")
+    raw = sys.stdin.read()
+    if not sock or not os.path.exists(sock):
+        return
+    try:
+        req = json.loads(raw)
+    except ValueError:
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect(sock)
+        s.sendall((json.dumps(req) + "\n").encode())
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(4096)
+            if not chunk:
+                return  # the app closed: let the terminal ask
+            buf += chunk
+    ans = json.loads(buf.split(b"\n", 1)[0] or b"{}")
+    behavior = ans.get("behavior")
+    if behavior not in ("allow", "deny"):
+        return
+    decision = {"behavior": behavior}
+    if behavior == "deny":
+        decision["message"] = "The user denied this in the Show & Tell app."
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}))
+
+try:
+    main()
+except Exception:
+    pass  # never block Claude: no output means the terminal asks

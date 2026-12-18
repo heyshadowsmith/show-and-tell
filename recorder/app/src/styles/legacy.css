@@ -87,11 +87,14 @@
   .marks { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
   .marks:empty { display: none; }  /* so "what's under the pointer" sees the Canvas, not this layer */
   .pmark { position: absolute; width: 56px; height: 56px; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--ui-primary);
-          box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-in .35s ease-out, ring-pulse 1.6s ease-in-out .35s infinite; }
+          box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-in .35s ease-out; }
+  /* the pulse is its own layer that grows and fades (transform and opacity), not an animated box-shadow */
+  .pmark::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; pointer-events: none; will-change: transform, opacity;
+                  box-shadow: 0 0 0 4px color-mix(in oklab, var(--ui-primary) 25%, transparent); animation: ring-pulse 1.6s ease-in-out .35s infinite; }
   .pmark b { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; white-space: nowrap; background: var(--ui-primary);
             color: var(--ui-primary-foreground); font: 600 13px var(--ui-font-sans); padding: 3px 10px; border-radius: 999px; }
   @keyframes ring-in { from { scale: 1.8; opacity: 0; } }
-  @keyframes ring-pulse { 50% { box-shadow: 0 0 0 10px color-mix(in oklab, var(--ui-primary) 0%, transparent); } }
+  @keyframes ring-pulse { 50% { transform: scale(1.12); opacity: 0; } }
   
   
   

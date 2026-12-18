@@ -6,6 +6,8 @@ import { ui, server } from '../store';
 import { openSwitcher } from '../composables/saved';
 import UserMessage from './UserMessage.vue';
 import ClaudeMessage from './ClaudeMessage.vue';
+import ApprovalCard from './ApprovalCard.vue';
+import { terminal } from '../composables/terminal';
 
 const thread = ref<HTMLElement | null>(null);
 const visible = computed(() => server.messages);
@@ -26,7 +28,7 @@ const latestClaude = computed(() => { const c = server.messages.filter((m) => m.
 function pin() { const t = thread.value; if (t && ui.pinned) t.scrollTo({ top: t.scrollHeight, behavior: 'instant' as ScrollBehavior }); }
 watch(() => ui.pinned, (p) => { if (p) pin(); });
 // Any activity (a new message, a clip's progress, Claude's status) brings you down to it.
-watch(() => JSON.stringify([server.messages.map((m) => [m.id, m.state, m.step]), server.status]), () => { ui.pinned = true; requestAnimationFrame(pin); });
+watch(() => JSON.stringify([server.messages.map((m) => [m.id, m.state, m.step]), server.status, terminal.approvals.map((a) => a.id)]), () => { ui.pinned = true; requestAnimationFrame(pin); });
 onMounted(() => {
   const t = thread.value!;
   const grow = new ResizeObserver(pin);
@@ -65,6 +67,7 @@ onMounted(() => {
       <ClaudeMessage v-if="m.role === 'claude'" :m="m" :latest="m.id === latestClaude" />
       <UserMessage v-else :m="m" />
     </template>
+    <ApprovalCard v-for="a in terminal.approvals" :key="a.id" :a="a" />
     <div id="working" class="working" :data-show="working ? '' : undefined">
       <svg class="logo-live" viewBox="0 0 32 32" aria-hidden="true"><path class="lc" d="M6 12V6h6M20 6h6v6M26 20v6h-6M12 26H6v-6"/><rect class="lb b1" x="10.4" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b2" x="14.8" y="10" width="2.4" height="12" rx="1.2"/><rect class="lb b3" x="19.2" y="10" width="2.4" height="12" rx="1.2"/></svg>
       <span id="workingText">{{ server.status || 'Working on it…' }}</span>

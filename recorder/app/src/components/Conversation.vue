@@ -12,15 +12,21 @@ import CamSource from './CamSource.vue';
 import { bindPreview } from '../composables/camera';
 import Thread from './Thread.vue';
 import Dock from './Dock.vue';
-import ConnectClaude from './ConnectClaude.vue';
+import SessionPanel from './SessionPanel.vue';
 import { inApp, needsClaude, terminal } from '../composables/terminal';
 
 const preview = ref<HTMLVideoElement | null>(null);
 onMounted(() => bindPreview(preview.value));
 const working = computed(() => server.messages.some((m) => m.state === 'claimed'));
+const now = ref(Date.now());
+setInterval(() => { now.value = Date.now(); }, 1000);
+// Up and answering: the app's own Claude, or one from another terminal. Right after Stop its listener can still
+// look connected for a bit, so a Claude elsewhere only counts 30 s after the app's own one ended.
+const connected = computed(() => working.value || (terminal.claude && !server.claudeAway)
+  || (!terminal.claude && !terminal.starting && !terminal.launching && server.claudeListening && now.value - terminal.endedAt > 30000));
 const takeOn = computed(() => { void ui.take.on; return takeRunning(); });
 const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Connecting…' : working.value ? 'Working' : server.claudeListening ? 'Listening'
-  : needsClaude.value ? 'No Claude yet' : inApp && terminal.claude && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
+  : needsClaude.value ? 'Claude isn’t running' : inApp && (terminal.launching || terminal.claude) && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
 </script>
 
 <template>
@@ -68,7 +74,8 @@ const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Conn
         <CamSource />
       </div>
     </div>
-    <ConnectClaude v-if="needsClaude" />
+    <!-- only while Claude isn't up: once it's connected, the presence line says so and Stop sits in the header -->
+    <SessionPanel v-if="inApp && ui.loaded && !ui.ended && !connected" />
     <Thread />
     <Dock />
   </aside>

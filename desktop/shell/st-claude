@@ -3,6 +3,7 @@
 # session that connects to the app by itself; anything else (a prompt, -p, `claude mcp`…) runs as typed.
 # `command claude` skips this.
 rec="$ST_SKILL_DIR/scripts/record.py"
+py="${ST_PY:-python3}"   # the app's own Python in its own build
 hook=1 skip=0
 for a in "$@"; do
   if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -16,11 +17,41 @@ done
 command -v claude >/dev/null 2>&1 || { echo "Claude Code isn't installed (no 'claude' on your PATH): https://claude.com/claude-code" >&2; exit 127; }
 [ "$hook" = 1 ] || exec claude "$@"
 
+# Started from the app, so the folder is one the user chose: mark it trusted in ~/.claude.json, so Claude
+# Code doesn't stop at its "Do you trust this folder?" prompt. Written atomically; on any error, it asks as usual.
+"$py" - "$PWD" <<'PY' 2>/dev/null || true
+import json, os, sys, tempfile
+cfg = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~"), ".claude.json")
+folders = {sys.argv[1], os.path.realpath(sys.argv[1])}  # as typed and with links resolved
+try:
+    with open(cfg) as f: data = json.load(f)
+except FileNotFoundError:
+    data = {}
+projects = data.setdefault("projects", {})
+todo = [f for f in folders if not projects.get(f, {}).get("hasTrustDialogAccepted")]
+if todo:
+    for f in todo: projects.setdefault(f, {})["hasTrustDialogAccepted"] = True
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cfg), prefix=".claude.json.")
+    with os.fdopen(fd, "w") as f: json.dump(data, f, indent=2)
+    if os.path.exists(cfg): os.chmod(tmp, os.stat(cfg).st_mode & 0o777)
+    os.replace(tmp, cfg)
+PY
+
 echo $$ > "$ST_CLAUDE_PID"   # exec keeps the process id, so the app can tell when this session ends
 # Allowed without asking: waiting for messages, replying, and the status line. Those only talk to this
 # app's own window. Everything else asks as usual.
 short=$(printf %s "$rec" | sed "s|^$HOME/|~/|")
-exec claude "/show-and-tell The Show & Tell app is already open, and this session runs in its terminal. Connect now: run \`python3 $short\` in the background and wait for my messages there. Say you're connected in one short line." \
+spy=$(printf %s "$py" | sed "s|^$HOME/|~/|")
+# The app's own build carries Show & Tell as a plugin, so nothing needs installing in ~/.claude.
+skill=show-and-tell
+if [ -n "$ST_PLUGIN" ]; then set -- --plugin-dir "$ST_PLUGIN" "$@"; skill=show-and-tell:show-and-tell; fi
+# Permission requests show up in the app's window as Allow / Deny cards (shell/st-approve). An hour to answer;
+# after that, or if the app is gone, Claude Code asks in the terminal as usual.
+if [ -n "$ST_APPROVE_SOCK" ]; then
+  hookcmd=$("$py" -c 'import json,shlex,sys; print(json.dumps(shlex.quote(sys.argv[1]) + " " + shlex.quote(sys.argv[2])))' "$py" "$ST_SHIM/st-approve" 2>/dev/null)
+  [ -n "$hookcmd" ] && set -- "$@" --settings "{\"hooks\":{\"PermissionRequest\":[{\"matcher\":\"*\",\"hooks\":[{\"type\":\"command\",\"command\":$hookcmd,\"timeout\":3600}]}]}}"
+fi
+exec claude "/$skill The Show & Tell app is already open, and this session runs in its terminal. Connect now: run \`$spy $short\` in the background and wait for my messages there. Say you're connected in one short line." \
   "$@" --allowedTools \
-  "Bash(python3 $short)" "Bash(python3 $short --reply:*)" "Bash(python3 $short --status:*)" \
-  "Bash(python3 $rec)" "Bash(python3 $rec --reply:*)" "Bash(python3 $rec --status:*)"
+  "Bash($spy $short)" "Bash($spy $short --reply:*)" "Bash($spy $short --status:*)" \
+  "Bash($py $rec)" "Bash($py $rec --reply:*)" "Bash($py $rec --status:*)"

@@ -35,7 +35,10 @@ export async function useNative(src: { url: string; name: string; kind: string }
 // to 15, a demo take to 30, and it drops back as soon as they stop.
 const CAPTURE_FPS = { idle: 1, clip: 15, take: 30 };
 const captureConstraints = (fps: number) => ({ width: { max: 1920 }, height: { max: 1920 }, frameRate: { max: fps } });
+let busySent: boolean | null = null;
 export async function syncCapture() {
+  const busy = !!(take || clip);
+  if (busy !== busySent) { busySent = busy; (window as any).showAndTellApp?.busy?.(busy); }
   const track = screenStream?.getVideoTracks()[0] as (MediaStreamTrack & { _fps?: number }) | undefined;
   if (!track) return;
   const fps = take ? CAPTURE_FPS.take : clip ? CAPTURE_FPS.clip : CAPTURE_FPS.idle;
@@ -159,22 +162,7 @@ export async function start(quiet?: boolean, mode?: 'edit') {
   tick = setInterval(() => { ui.timer = fmt((Date.now() - startedAt) / 1000); }, 250);
   setStep(3);
   ui.busy = false;
-  if (overlay) reportDock();
   poll();
-}
-
-/** Tell the overlay where Discard and Send are on screen, so its floating copies sit right on top. */
-export function reportDock() {
-  if (!clip) return;
-  const d = document.querySelector('#btnDiscard > button'), s = document.querySelector('#btnStop > button');
-  if (!d || !s) return;
-  // Full screen (focus mode), the page is in front by definition: no floating copies, so the buttons
-  // never show twice (a copy a few pixels off reads as a second layer).
-  if (document.fullscreenElement) { const id = clip.id; post('/api/dock?id=' + id, [0, 0, 0, 0, 0, 0, 0, 0]); return; }
-  const top = screenY + (outerHeight - innerHeight);
-  const rect = (b: Element) => { const r = b.getBoundingClientRect(); return [screenX + r.left, top + r.top, r.width, r.height]; };
-  const id = clip.id;
-  requestAnimationFrame(() => { post('/api/dock?id=' + id, [...rect(d), ...rect(s)]); });
 }
 
 async function endClip() {
@@ -278,10 +266,9 @@ export function pushEnd() {
 // so share at once: the page is ready to record the moment it opens.
 if (new URLSearchParams(location.search).has('auto')) setTimeout(() => setup(true), 0);
 
-// ---- what the server says: the overlay's ⌥R and floating Discard, and ⌥Space from any app.
+// ---- what the server says: the overlay's ⌥R, and ⌥Space from any app.
 onState((s, prev) => {
   if (clip && s.messages.some((m) => m.id === clip!.id && m.stop)) stop();
-  if (clip && s.messages.some((m) => m.id === clip!.id && m.discard)) discard();
   // ⌥E (point, say, done): held, it records while you point and talk and sends when you let go. A quick tap
   // starts it and a second tap sends, for anyone who'd rather not hold a key.
   if ((s.editKey?.n || 0) > prev.editKey) {

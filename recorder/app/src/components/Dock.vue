@@ -4,7 +4,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { Button } from '@ui-sdk/vue/button';
 import { ui } from '../store';
-import { setup, start, stop, discard, reportDock } from '../composables/recorder';
+import { setup, start, stop, discard } from '../composables/recorder';
 import { toggleMark } from '../composables/markup';
 import { sendText } from '../composables/page';
 
@@ -25,9 +25,6 @@ onMounted(() => {
     const w = host.getBoundingClientRect().width;
     if (w > 0 && !document.body.hasAttribute('data-focus')) document.documentElement.style.setProperty('--rec-w', w + 'px');
   }).observe(host);
-  addEventListener('resize', reportDock);
-  document.addEventListener('fullscreenchange', () => setTimeout(reportDock, 350));  // after the layout settles
-  new ResizeObserver(() => reportDock()).observe(document.querySelector('aside')!);
 });
 watch(() => ui.step, (n) => document.body.toggleAttribute('data-rec', n === 3), { immediate: true });
 void startBtn;

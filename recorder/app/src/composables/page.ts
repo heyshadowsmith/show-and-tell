@@ -212,3 +212,9 @@ watch(() => ({
   clearTimeout(uiTimer);
   uiTimer = setTimeout(() => { post('/api/ui-state', s); }, 150);
 }, { immediate: true, deep: true });
+
+// Energy: mark the page "away" while it's hidden (minimized, covered, another Space), so looping
+// animations pause. Not on blur: demos and proofs play and record while another app has focus.
+const away = () => { document.documentElement.toggleAttribute('data-away', document.hidden); };
+document.addEventListener('visibilitychange', away);
+away();

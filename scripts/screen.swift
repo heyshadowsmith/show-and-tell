@@ -101,19 +101,51 @@ guard let pi = args.firstIndex(of: "--serve"), pi + 1 < args.count, let port = N
 let wantDisplay = args.firstIndex(of: "--display").flatMap { $0 + 1 < args.count ? UInt32(args[$0 + 1]) : nil }
 let wantWindow = args.firstIndex(of: "--window").flatMap { $0 + 1 < args.count ? UInt32(args[$0 + 1]) : nil }
 
+// Energy: nothing reads the stream between clips, so the helper idles at 1 fps and doesn't encode
+// at all; it keeps the newest picture and encodes it only if asked (/snapshot.jpg). While a
+// /stream.mjpg reader is connected (a clip or demo take recording it), it captures at 30 fps and
+// encodes each new frame once, for every reader. A reader waits on a condition, not a timer.
+let idleFPS: Int32 = 1, liveFPS: Int32 = 30
 final class Frames: NSObject, SCStreamOutput, SCStreamDelegate {
-    let lock = NSLock()
-    var data = Data(), seq = 0
+    let cond = NSCondition()
+    var data = Data(), dataSeq = 0, seq = 0, readers = 0
+    var latest: CVPixelBuffer?
+    weak var stream: SCStream?
+    var config: SCStreamConfiguration?
     func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sb.isValid, let px = CMSampleBufferGetImageBuffer(sb) else { return }
         // only complete frames (ScreenCaptureKit also sends "idle" ones when nothing changed)
         if let att = (CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first,
            let raw = att[.status] as? Int, raw != SCFrameStatus.complete.rawValue { return }
-        guard let j = jpeg(CIImage(cvPixelBuffer: px), maxWidth: 1920, quality: 0.78) else { return }
-        lock.lock(); data = j; seq += 1; lock.unlock()
+        cond.lock(); latest = px; seq += 1; let live = readers > 0; cond.unlock()
+        if live { encodeLatest() }
+    }
+    /** Encode the newest picture if it isn't already; returns it. */
+    @discardableResult func encodeLatest() -> (Data, Int)? {
+        cond.lock(); let px = latest, s = seq, have = dataSeq == s; cond.unlock()
+        if have { cond.lock(); defer { cond.unlock() }; return data.isEmpty ? nil : (data, dataSeq) }
+        guard let px, let j = jpeg(CIImage(cvPixelBuffer: px), maxWidth: 1920, quality: 0.78) else { return nil }
+        cond.lock(); if s > dataSeq { data = j; dataSeq = s }; cond.broadcast(); cond.unlock()
+        return (j, s)
     }
     func stream(_ s: SCStream, didStopWithError error: Error) { fail("The capture stopped: \(error.localizedDescription)", 4) }
-    func newest(after s: Int) -> (Data, Int)? { lock.lock(); defer { lock.unlock() }; return seq > s ? (data, seq) : nil }
+    /** Blocks until an encoded frame newer than `s` exists (or the timeout passes). */
+    func waitNewest(after s: Int, timeout: TimeInterval) -> (Data, Int)? {
+        cond.lock(); defer { cond.unlock() }
+        let until = Date().addingTimeInterval(timeout)
+        while dataSeq <= s { if !cond.wait(until: until) { return nil } }
+        return (data, dataSeq)
+    }
+    func reader(_ delta: Int) {
+        cond.lock(); readers += delta; let n = readers; cond.unlock()
+        if (delta > 0 && n == 1) || (delta < 0 && n == 0) { setFPS(n > 0 ? liveFPS : idleFPS) }
+        if delta > 0 { encodeLatest() }   // a new reader gets the current picture at once
+    }
+    func setFPS(_ fps: Int32) {
+        guard let s = stream, let c = config else { return }
+        c.minimumFrameInterval = CMTime(value: 1, timescale: fps)
+        s.updateConfiguration(c) { _ in }
+    }
 }
 let frames = Frames()
 var stream: SCStream?
@@ -130,7 +162,7 @@ Task {
     let cfg = SCStreamConfiguration()
     let scale = min(1, 1920.0 / Double(size.0))
     cfg.width = Int(Double(size.0) * scale) / 2 * 2; cfg.height = Int(Double(size.1) * scale) / 2 * 2
-    cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+    cfg.minimumFrameInterval = CMTime(value: 1, timescale: idleFPS)
     cfg.showsCursor = true; cfg.pixelFormat = kCVPixelFormatType_32BGRA; cfg.queueDepth = 4
     size = (cfg.width, cfg.height)
     let s = SCStream(filter: filter, configuration: cfg, delegate: frames)
@@ -139,6 +171,7 @@ Task {
         try await s.startCapture()
     } catch { fail("Screen recording isn't allowed (System Settings > Privacy & Security > Screen Recording): \(error.localizedDescription)", 5) }
     stream = s
+    frames.stream = s; frames.config = cfg
     ready.signal()
 }
 ready.wait()
@@ -154,8 +187,9 @@ func serve(_ conn: NWConnection) {
         let path = req.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
         let cors = "Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\n"
         if path.hasPrefix("/snapshot.jpg") {
-            var shot: (Data, Int)? = nil
-            for _ in 0..<40 where shot == nil { shot = frames.newest(after: 0); if shot == nil { usleep(50_000) } }
+            frames.reader(1)   // encodes the newest picture (or waits up to 2 s for the first one)
+            let shot = frames.waitNewest(after: 0, timeout: 2)
+            frames.reader(-1)
             let body = shot?.0 ?? Data()
             let head = "HTTP/1.1 \(body.isEmpty ? "503" : "200") OK\r\nContent-Type: image/jpeg\r\nContent-Length: \(body.count)\r\n\(cors)Connection: close\r\n\r\n"
             conn.send(content: head.data(using: .utf8)! + body, completion: .contentProcessed { _ in conn.cancel() })
@@ -165,15 +199,25 @@ func serve(_ conn: NWConnection) {
             conn.send(content: "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".data(using: .utf8)!, completion: .contentProcessed { _ in conn.cancel() })
             return
         }
-        var seq = 0
-        func next() {
-            guard let (j, s) = frames.newest(after: seq) else { DispatchQueue.global().asyncAfter(deadline: .now() + 0.01) { next() }; return }
-            seq = s
-            let part = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: \(j.count)\r\n\r\n".data(using: .utf8)! + j + "\r\n".data(using: .utf8)!
-            conn.send(content: part, completion: .contentProcessed { err in if err == nil { next() } else { conn.cancel() } })
+        // One reader: a thread that sends each new frame as it's encoded, and stops when the reader goes.
+        func pump() {
+            frames.reader(1)
+            var seq = 0
+            while true {
+                guard let (j, s) = frames.waitNewest(after: seq, timeout: 5) else { if conn.state == .cancelled { break }; continue }
+                seq = s
+                let part = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: \(j.count)\r\n\r\n".data(using: .utf8)! + j + "\r\n".data(using: .utf8)!
+                let sent = DispatchSemaphore(value: 0); var ok = true
+                conn.send(content: part, completion: .contentProcessed { err in ok = err == nil; sent.signal() })
+                sent.wait()
+                if !ok { conn.cancel(); break }
+            }
+            frames.reader(-1)
         }
         let head = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\(cors)Connection: close\r\n\r\n"
-        conn.send(content: head.data(using: .utf8)!, completion: .contentProcessed { err in if err == nil { next() } })
+        conn.send(content: head.data(using: .utf8)!, completion: .contentProcessed { err in
+            if err == nil { Thread.detachNewThread(pump) } else { conn.cancel() }
+        })
     }
 }
 listener.newConnectionHandler = serve
