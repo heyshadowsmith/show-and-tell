@@ -4,6 +4,7 @@
 // bridge (or permission for it), it explains and offers Chrome's picker instead.
 import { computed, ref, watch } from 'vue';
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/vue/dialog';
+import DialogX from './DialogX.vue';
 import { ui, post, toast } from '../store';
 import { useNative, chromePicker } from '../composables/recorder';
 import { inApp } from '../composables/terminal';
@@ -49,7 +50,7 @@ const card = 'group flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl bord
       <div class="flex items-center gap-3 border-b border-line px-5 py-3.5">
         <DialogTitle class="m-0 text-[17px] font-bold">Share a screen or window</DialogTitle>
         <span class="text-[13px] text-muted">Change it any time; it's remembered for next time.</span>
-        <button type="button" class="ml-auto rounded-lg border-0 bg-transparent px-2 py-1 text-lg leading-none text-muted hover:bg-[#1c2029] hover:text-ink" aria-label="Close" @click="open = false">×</button>
+        <DialogX class="ml-auto" />
       </div>
       <div class="min-h-0 flex-1 overflow-auto px-5 py-4">
         <!-- while it finds them: placeholder cards in the same layout, shimmering -->

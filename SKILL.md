@@ -170,7 +170,11 @@ python3 ~/.claude/skills/show-and-tell/scripts/record.py --demo steps.json
 glides to each target, real input does the clicking and typing, captions show
 `say`, and the Canvas is recorded into a clip that's posted as your reply. Keep
 it short (5–8 steps), number the captions, and use exact selectors (the element
-paths from `events.jsonl` work).
+paths from `events.jsonl` work). To show the whole app instead of just the Canvas (a product tour,
+anything in the header or conversation), add `"frame": "app"` to the spec: the clip is the entire
+window, and selectors starting `app:` (e.g. `app:#hdVoiceSettings`) target the recorder itself. Hover
+controls that change things (Clear, Record a demo) rather than clicking them. A step whose target is
+missing stops the take, so nothing half-broken gets posted.
 
 **Prove it works.** After fixing something the user can see, don't just say it's fixed: show it.
 Write the steps that exercise it with `expect` checks (`{"expect": "#total", "text": "$12", "say":

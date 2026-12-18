@@ -48,6 +48,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 import urllib.parse
+import wave
 from urllib.parse import urlparse, parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1065,12 +1066,201 @@ def pipeline_start():
     return proc
 
 
-# ---- Claude's voice: Kokoro (tts_server.py), started on first use and kept loaded.
-TTS = {"proc": None, "lock": threading.Lock(), "next": 0}
+# ---- Claude's voice: ElevenLabs when it's set up, else Kokoro (tts_server.py), started on first use and kept loaded.
+TTS = {"proc": None, "lock": threading.Lock(), "next": 0, "count": threading.Lock()}
 KOKORO_DIR = os.path.join(MODELS_DIR, "kokoro")
 
 
 TTS_READY = {}
+
+# ElevenLabs: the key lives in the macOS Keychain (`security add-generic-password -s show-and-tell -a elevenlabs -w`)
+# and only ever goes from here to api.elevenlabs.io; the page never sees it. The voice ID isn't a secret: it's in
+# ~/.show-and-tell/elevenlabs.json ({"voice_id": "...", "model_id": "...", "voice_settings": {"stability": 0.3,
+# "style": 0.5, ...}}) or SHOW_AND_TELL_ELEVENLABS_VOICE.
+ELEVEN = {"key": None, "lock": threading.Lock(), "cache": {}, "failed": 0.0, "warned": False, "no_context": set()}
+ELEVEN_CONFIG = os.path.join(TOOLS_DIR, "elevenlabs.json")
+ELEVEN_RATE = 24000  # pcm_24000: 16-bit mono, wrapped in WAV here so /api/tts still returns WAV
+
+
+def eleven_config():
+    """{voice_id, model_id, url} when ElevenLabs is set up, else None. Off in tests unless they point it at a fake."""
+    if os.environ.get("SHOW_AND_TELL_NO_TTS") or os.environ.get("SHOW_AND_TELL_NO_ELEVENLABS"):
+        return None
+    url = os.environ.get("SHOW_AND_TELL_ELEVENLABS_URL") or ""
+    if os.environ.get("SHOW_AND_TELL_TEST") and not url:
+        return None
+    cfg = {}
+    try:  # (tests never read your settings: only their env, or what they saved through the panel)
+        if not os.environ.get("SHOW_AND_TELL_TEST"):
+            with open(ELEVEN_CONFIG) as f:
+                cfg = json.load(f) or {}
+        else:
+            cfg = dict(ELEVEN.get("test_cfg") or {})
+    except (OSError, ValueError):
+        pass
+    if cfg.get("enabled") is False:  # switched off in the Voice panel: the built-in voice speaks
+        return None
+    voice = os.environ.get("SHOW_AND_TELL_ELEVENLABS_VOICE") or cfg.get("voice_id") or ""
+    if not re.fullmatch(r"[A-Za-z0-9]{8,40}", voice):
+        return None
+    model = os.environ.get("SHOW_AND_TELL_ELEVENLABS_MODEL") or cfg.get("model_id") or "eleven_flash_v2_5"
+    settings = {k: v for k, v in (cfg.get("voice_settings") or {}).items()
+                if k in ("stability", "similarity_boost", "style", "use_speaker_boost")}
+    return {"voice_id": voice, "model_id": model, "settings": settings,
+            "url": (url or "https://api.elevenlabs.io").rstrip("/")}
+
+
+def eleven_key():
+    """The API key: from the Keychain (read once, kept in memory), or ELEVENLABS_API_KEY. Never logged."""
+    if ELEVEN["key"]:
+        return ELEVEN["key"]
+    if ELEVEN.get("removed"):
+        return None
+    key = os.environ.get("ELEVENLABS_API_KEY") or ""
+    if not key and sys.platform == "darwin" and not os.environ.get("SHOW_AND_TELL_TEST"):  # tests never touch your Keychain
+        try:
+            r = subprocess.run(["security", "find-generic-password", "-s", "show-and-tell", "-a", "elevenlabs", "-w"],
+                               capture_output=True, text=True, timeout=10)
+            key = r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            key = ""
+    ELEVEN["key"] = key or None
+    return ELEVEN["key"]
+
+
+def eleven_ready():
+    return bool(eleven_config() and eleven_key())
+
+
+KEY_RE = re.compile(r"[A-Za-z0-9_\-]{10,200}")
+
+
+def eleven_store_key(key):
+    """Save the API key in the Keychain (tests: in memory only). The key goes to `security` on stdin, never on its
+    command line, so it doesn't show in the process list. Returns an error string, or None."""
+    if not KEY_RE.fullmatch(key or ""):
+        return "That doesn't look like an ElevenLabs API key."
+    if not os.environ.get("SHOW_AND_TELL_TEST"):
+        if sys.platform != "darwin":
+            return "Saving the key needs the macOS Keychain. Set ELEVENLABS_API_KEY instead."
+        r = subprocess.run(["security", "-i"], input=f'add-generic-password -U -s show-and-tell -a elevenlabs -w "{key}"\n',
+                           capture_output=True, text=True, timeout=15)
+        if r.returncode != 0 or "error" in (r.stderr or "").lower():
+            return "The Keychain didn't accept the key."
+    ELEVEN.update(key=key, failed=0.0)
+    ELEVEN["no_context"].clear()
+    return None
+
+
+def eleven_remove_key():
+    if not os.environ.get("SHOW_AND_TELL_TEST") and sys.platform == "darwin":
+        subprocess.run(["security", "delete-generic-password", "-s", "show-and-tell", "-a", "elevenlabs"],
+                       capture_output=True, timeout=15)
+    ELEVEN["key"] = None
+    ELEVEN["removed"] = True  # don't fall back to the env key in this session either
+
+
+def eleven_settings():
+    """What the Voice panel shows. Never the key itself: only whether one is saved."""
+    cfg = {}
+    try:
+        if not os.environ.get("SHOW_AND_TELL_TEST"):
+            with open(ELEVEN_CONFIG) as f:
+                cfg = json.load(f) or {}
+    except (OSError, ValueError):
+        pass
+    if os.environ.get("SHOW_AND_TELL_TEST"):
+        cfg = ELEVEN.get("test_cfg") or {}
+    return {"keySaved": bool(eleven_key()), "voice_id": cfg.get("voice_id") or "",
+            "model_id": cfg.get("model_id") or "eleven_v4", "enabled": cfg.get("enabled") is not False,
+            "voice": voice_name()}
+
+
+def eleven_save_settings(voice_id, model_id, enabled=True):
+    voice_id, model_id = (voice_id or "").strip(), (model_id or "").strip()
+    if voice_id and not re.fullmatch(r"[A-Za-z0-9]{8,40}", voice_id):
+        return "That doesn't look like a voice ID."
+    if not re.fullmatch(r"[a-z0-9_]{3,40}", model_id or "x"):
+        return "That doesn't look like a model ID."
+    if os.environ.get("SHOW_AND_TELL_TEST"):
+        ELEVEN["test_cfg"] = {"voice_id": voice_id, "model_id": model_id, "enabled": bool(enabled)}
+        return None
+    cfg = {}
+    try:
+        with open(ELEVEN_CONFIG) as f:
+            cfg = json.load(f) or {}
+    except (OSError, ValueError):
+        pass
+    cfg.update(voice_id=voice_id, model_id=model_id or "eleven_v4", enabled=bool(enabled))
+    os.makedirs(os.path.dirname(ELEVEN_CONFIG), exist_ok=True)
+    with open(ELEVEN_CONFIG, "w") as f:
+        json.dump(cfg, f, indent=2)
+    ELEVEN["failed"] = 0.0
+    return None
+
+
+def eleven_request(cfg, key, text, speed, prev, nxt):
+    body = {"text": text, "model_id": cfg["model_id"], "voice_settings": {**cfg["settings"], "speed": speed}}
+    if prev:
+        body["previous_text"] = prev  # the sentences around this one, so it's spoken as part of the reply
+    if nxt:
+        body["next_text"] = nxt
+    req = urllib.request.Request(
+        f"{cfg['url']}/v1/text-to-speech/{cfg['voice_id']}?output_format=pcm_{ELEVEN_RATE}",
+        data=json.dumps(body).encode(),
+        headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/pcm"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
+def eleven_say(text, speed, out, prev="", nxt=""):
+    """One sentence through ElevenLabs into a WAV at `out`, with the sentences before and after it as context so
+    the reply keeps its flow. Cached by voice, model, settings, speed, text and context, so replaying a reply or
+    re-running a demo doesn't pay twice. Returns `out`, or None (the caller falls back to Kokoro)."""
+    cfg, key = eleven_config(), eleven_key()
+    if not cfg or not key or time.time() - ELEVEN["failed"] < 60:  # after a failure, Kokoro for a minute
+        return None
+    speed = max(0.7, min(1.2, float(speed or 1.0)))
+    if cfg["model_id"] in ELEVEN["no_context"]:
+        prev = nxt = ""
+    ck = (cfg["voice_id"], cfg["model_id"], json.dumps(cfg["settings"], sort_keys=True), round(speed, 2), text, prev, nxt)
+    pcm = ELEVEN["cache"].get(ck)
+    if pcm is None:
+        try:
+            try:
+                pcm = eleven_request(cfg, key, text, speed, prev, nxt)
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 422) or not (prev or nxt):
+                    raise
+                ELEVEN["no_context"].add(cfg["model_id"])  # this model doesn't take context: plain sentences
+                log(f"ElevenLabs {cfg['model_id']} doesn't take context ({e.code}); sending sentences alone")
+                pcm = eleven_request(cfg, key, text, speed, "", "")
+        except urllib.error.HTTPError as e:
+            ELEVEN["failed"] = time.time()
+            if e.code == 401:
+                ELEVEN["key"] = None  # read the Keychain again next time, in case the key was replaced
+            log(f"ElevenLabs said {e.code}; using Kokoro for now")
+            return None
+        except (OSError, ValueError) as e:
+            ELEVEN["failed"] = time.time()
+            log(f"ElevenLabs didn't answer ({type(e).__name__}); using Kokoro for now")
+            return None
+        if len(pcm) < 2:
+            return None
+        if len(ELEVEN["cache"]) > 400:
+            ELEVEN["cache"].clear()
+        ELEVEN["cache"][ck] = pcm
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(ELEVEN_RATE)
+        w.writeframes(pcm[: len(pcm) // 2 * 2])
+    return out
+
+
+def voice_name():
+    """Which voice speaks for Claude: 'elevenlabs', 'kokoro', or '' (the page uses the Mac's voices)."""
+    return "elevenlabs" if eleven_ready() else "kokoro" if tts_ok() else ""
 
 
 def tts_ok():
@@ -1082,8 +1272,33 @@ def tts_ok():
     return bool(glob.glob(os.path.join(os.path.dirname(os.path.dirname(VENV_PY)), "lib", "python*", "site-packages", "kokoro_onnx")))
 
 
-def tts_say(text, voice="", speed=1.05):
-    """One sentence to a WAV file through the warm Kokoro worker (jobs run one at a time). Returns its path."""
+def tts_out():
+    with TTS["count"]:
+        TTS["next"] += 1
+        n = TTS["next"]
+    d = os.path.join(CTX.get("dir") or tempfile.gettempdir(), "voice")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f"{n:04d}.wav")
+
+
+def tts_say(text, voice="", speed=1.05, prev="", nxt=""):
+    """One sentence to a WAV file: ElevenLabs when it's set up, else (or when it fails) the warm Kokoro worker
+    (jobs run one at a time). Returns its path."""
+    return tts_speak(text, voice, speed, prev, nxt)[0]
+
+
+def tts_speak(text, voice="", speed=1.05, prev="", nxt=""):
+    """tts_say, plus which voice spoke ('elevenlabs' or 'kokoro'), so the Voice panel's Test can tell."""
+    if eleven_config():
+        out = tts_out()
+        if eleven_say(text, speed, out, prev, nxt):
+            return out, "elevenlabs"
+    return tts_kokoro(text, voice, speed), "kokoro"
+
+
+def tts_kokoro(text, voice, speed):
+    if not tts_ok():
+        return None
     with TTS["lock"]:
         proc = TTS["proc"]
         if not proc or proc.poll() is not None:
@@ -1093,11 +1308,8 @@ def tts_say(text, voice="", speed=1.05):
             if json.loads(proc.stdout.readline() or "{}").get("ready") is not True:
                 TTS["proc"] = None
                 return None
-        TTS["next"] += 1
-        d = os.path.join(CTX.get("dir") or tempfile.gettempdir(), "voice")
-        os.makedirs(d, exist_ok=True)
-        out = os.path.join(d, f"{TTS['next']:04d}.wav")
-        proc.stdin.write(json.dumps({"id": TTS["next"], "text": text, "voice": voice, "speed": speed, "out": out}) + "\n")
+        out = tts_out()
+        proc.stdin.write(json.dumps({"id": os.path.basename(out), "text": text, "voice": voice, "speed": speed, "out": out}) + "\n")
         proc.stdin.flush()
         res = json.loads(proc.stdout.readline() or "{}")
         return res.get("path")
@@ -1407,7 +1619,7 @@ def public_state():
             "claudeListening": time.time() - S["claude_seen"] < 4,
             "claudeAway": time.time() - S["claude_seen"] > CLAUDE_AWAY,
             "hotkey": S.get("hotkey") or 0, "spotlight": S.get("spotlight"), "editKey": S.get("editKey"),
-            "voice": "kokoro" if TTS_READY.get("ok") else ""}
+            "voice": TTS_READY.get("ok") or ""}
 
 
 def end_session():
@@ -1668,13 +1880,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._file(os.path.join(t["dir"], "recording.mp4"), "video/mp4",
                               name if parse_qs(url.query).get("download") else None)
         if path == "/api/tts":
-            # One sentence in Claude's voice (Kokoro), as WAV. 404 when Kokoro isn't set up: the page then
-            # uses the Mac's voices.
+            # One sentence in Claude's voice (ElevenLabs or Kokoro), as WAV. 404 when neither is set up: the page
+            # then uses the Mac's voices. Only for this page: ElevenLabs costs money, so other sites mustn't be able
+            # to spend it (the custom header fails their CORS preflight; the Host check stops DNS rebinding).
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
             q = parse_qs(url.query)
             text = (q.get("text", [""])[0] or "").strip()[:600]
-            if not text or not tts_ok():
+            if not text or not voice_name():
                 return self._send(404, {"error": "no voice"})
-            out = tts_say(text, q.get("voice", [""])[0][:20], float(q.get("speed", ["1.05"])[0] or 1.05))
+            out, engine = tts_speak(text, q.get("voice", [""])[0][:20], float(q.get("speed", ["1.05"])[0] or 1.05),
+                                    (q.get("prev", [""])[0] or "").strip()[-600:], (q.get("next", [""])[0] or "").strip()[:600])
             if not out or not os.path.isfile(out):
                 return self._send(503, {"error": "the voice didn't answer"})
             with open(out, "rb") as f:
@@ -1683,7 +1900,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 os.remove(out)
             except OSError:
                 pass
-            return self._send(200, data, "audio/wav")
+            return self._send(200, data, "audio/wav", {"X-Voice": engine})
         if path in ("/media/thumb", "/media/video"):
             m = self._msg(url.query)
             if not m:
@@ -1900,6 +2117,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             + "\n".join("> " + line for line in text.splitlines()) + "\n")
                 m["prompt"] = prompt
             return self._send(200, {"id": m["id"]})
+        if path == "/api/voice-settings":
+            # The Voice panel: read or save the ElevenLabs settings. The key can be saved or removed but never read
+            # back. Only for this page (custom header + Host check, like /api/run): it handles a secret.
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            if self.headers.get("X-Show-And-Tell") != "1" or host not in ("localhost", "127.0.0.1"):
+                return self._send(403, {"error": "forbidden"})
+            req = json.loads(body or b"{}")
+            err = None
+            if req.get("removeKey"):
+                eleven_remove_key()
+            elif req.get("key"):
+                ELEVEN.pop("removed", None)
+                err = eleven_store_key(str(req["key"]).strip())
+            if not err and ("voice_id" in req or "model_id" in req or "enabled" in req):
+                cur = eleven_settings()
+                err = eleven_save_settings(req.get("voice_id", cur["voice_id"]), req.get("model_id", cur["model_id"]),
+                                           req.get("enabled", cur["enabled"]))
+            TTS_READY["ok"] = voice_name()
+            with LOCK:
+                pass  # the page's state stream picks up the new voice
+            return self._send(400 if err else 200, {**eleven_settings(), **({"error": err} if err else {})})
         if path == "/api/run":
             # Runs a shell command, so only for this page: a custom header makes other
             # sites' requests fail the CORS preflight, and the Host check stops DNS rebinding.
@@ -2149,9 +2387,9 @@ def serve(args, extra):
     def warm_up():  # whisper.cpp first; the pipeline only preloads faster-whisper without it
         whisper_start()
         pipeline_start()
-        TTS_READY["ok"] = tts_ok()
-        if TTS_READY["ok"]:  # load Kokoro now, so the first spoken reply doesn't wait for it
-            tts_say("Ready.")
+        TTS_READY["ok"] = voice_name()
+        if TTS_READY["ok"] == "kokoro":  # load Kokoro now, so the first spoken reply doesn't wait for it
+            tts_say("Ready.")  # (ElevenLabs needs no warm-up; Kokoro starts on demand if it has to step in)
     threading.Thread(target=warm_up, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     def overlays():  # build first (it may have changed), then start the status overlay: it runs all
@@ -2352,10 +2590,10 @@ def wait(args, extra):
 
 
 def has_voice(session):
-    """Claude's voice (Kokoro) is up in this session, so demos can be narrated."""
+    """Claude's voice (ElevenLabs or Kokoro) is up in this session, so demos can be narrated."""
     try:
         with urllib.request.urlopen(f"http://localhost:{session['port']}/api/state", timeout=5) as r:
-            return json.load(r).get("voice") == "kokoro"
+            return bool(json.load(r).get("voice"))
     except (OSError, ValueError):
         return False
 
@@ -2496,6 +2734,20 @@ def ui_show(session, label, note=""):
     print(f"Showing “{label}”" + (f": {note}" if note else ""))
 
 
+def demo_act(session):
+    """What a --demo step's "server" calls may do mid-take: what Claude does in a turn (a reply, a Canvas
+    page, rings, a status line). A Canvas path is a file, made absolute like --canvas does."""
+    allowed = {"/api/reply", "/api/canvas", "/api/point", "/api/status"}
+
+    def act(path, payload):
+        if path not in allowed:
+            raise RuntimeError(f"a demo step can't post to {path}")
+        if path == "/api/canvas" and payload.get("path") and not str(payload["path"]).startswith(("http://", "https://")):
+            payload = {**payload, "path": os.path.abspath(payload["path"])}
+        api(session, path, payload)
+    return act
+
+
 def post(path, text, **extra):
     session = live_session()
     if not session:
@@ -2551,7 +2803,9 @@ def main():
         out = os.path.join(tempfile.mkdtemp(prefix="show-and-tell-demo-"), "demo.mp4")
         ok, info = demo.run(f"http://localhost:{session['port']}", spec.get("steps", []), out,
                             narrate=spec.get("narrate", True) and has_voice(session),
-                            intro=spec.get("intro", ""), outro=spec.get("outro", ""))
+                            intro=spec.get("intro", ""), outro=spec.get("outro", ""),
+                            whole=spec.get("frame") == "app", captions=spec.get("captions"),
+                            start_empty=spec.get("start") == "empty", act=demo_act(session))
         if not ok:
             sys.exit(f"Demo failed: {info}")
         api(session, "/api/reply", {"text": spec.get("reply") or "Here's how it goes:", "video": out})

@@ -12,7 +12,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
   .err{color:#ff8a7a}
 </style></head><body><main>
   <h1>Setting up Show &amp; Tell</h1>
-  <p>Downloading speech recognition and Claude's voice. This happens once and takes a minute or two.</p>
+  <p>Downloading speech recognition and the voice. This happens once and takes a minute or two.</p>
   <div id="rows"></div><p id="note"></p>
 </main><script>
   const rows = {};

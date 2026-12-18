@@ -2,6 +2,7 @@
 // ⌘K: the quick switcher for saved things, as a UI SDK Dialog (focus trap, Escape, outside press).
 import { computed, watch } from 'vue';
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/vue/dialog';
+import DialogX from './DialogX.vue';
 import { ui } from '../store';
 import { swList, ago, swOpen, swRemove } from '../composables/saved';
 
@@ -28,6 +29,7 @@ const kbd = 'rounded border border-line px-1 font-mono text-[10.5px] text-muted'
         <svg class="h-[18px] w-[18px] text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="swFilter" v-model="ui.switcher.filter" placeholder="Open a saved thing…" autocomplete="off" spellcheck="false"
           class="flex-1 border-0 bg-transparent text-[15px] text-ink outline-none placeholder:text-muted" @keydown="onKey">
+        <DialogX />
       </div>
       <ul id="swList" class="m-0 max-h-[50vh] list-none overflow-auto p-1.5" role="listbox">
         <li v-for="(it, i) in list" :key="it.id" class="sw-item flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 aria-selected:bg-[#1c2029]"

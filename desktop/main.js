@@ -110,7 +110,7 @@ function ipc() {
   handle('term:open', (size) => term.open(size, folder()));
   handle('folder:get', () => folder());
   handle('folder:choose', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Where should Claude work?', buttonLabel: 'Choose', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] });
+    const r = await dialog.showOpenDialog(win, { title: 'Which folder should it work in?', buttonLabel: 'Choose', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] });
     if (!r.canceled && r.filePaths[0] && r.filePaths[0] !== folder()) { savePrefs({ folder: r.filePaths[0] }); moveClaude(); }
     return folder();
   });

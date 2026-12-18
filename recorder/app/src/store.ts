@@ -17,7 +17,7 @@ export type ServerState = {
   claudeAway?: boolean;  // no Claude has listened for minutes, or ever
   spotlight?: { version: number; label: string; note: string } | null;
   editKey?: { n: number; down: boolean } | null;
-  voice?: string;  // 'kokoro' when the server can speak for Claude (else the Mac's voices)
+  voice?: string;  // 'elevenlabs' or 'kokoro' when the server can speak for Claude (else the Mac's voices)
 };
 
 export const server = reactive<ServerState>({
@@ -105,12 +105,21 @@ function apply(s: ServerState) {
   for (const fn of listeners) fn(s, prev);
 }
 
+/** Frames the live stream has applied. A fetch that was in flight while one arrived may hold an older
+ *  state, so it's dropped: the stream sends every change, so it already has (or will send) anything newer. */
+let liveFrames = 0;
+
 /** Fetch the state now (after an action, so it shows at once). While the live stream is up, that's all;
  *  without it (an older server, or the stream dropped), keep polling once a second as before. */
 export async function poll() {
   clearTimeout(pollTimer);
   if (ui.ended) return;
-  try { apply((await (await fetch('/api/state')).json()) as ServerState); }
+  const frames = liveFrames;
+  try {
+    const s = (await (await fetch('/api/state')).json()) as ServerState;
+    if (!(conn.live && liveFrames !== frames)) apply(s);
+    else { failures = 0; conn.lost = false; }
+  }
   catch { if (++failures >= 3) conn.lost = true; }
   if (!conn.live) pollTimer = setTimeout(poll, document.hidden ? 2500 : 1000);
 }
@@ -120,7 +129,7 @@ export function live() {
   if (!('EventSource' in window)) return poll();
   const es = new EventSource('/api/events');
   es.onopen = () => { conn.live = true; clearTimeout(pollTimer); };
-  es.onmessage = (e) => { try { apply(JSON.parse(e.data)); } catch { /* a bad frame: the next one fixes it */ } };
+  es.onmessage = (e) => { try { apply(JSON.parse(e.data)); liveFrames++; } catch { /* a bad frame: the next one fixes it */ } };
   // The Canvas page's text, pushed the moment its file changes (see canvas.ts and OpenUICanvas.vue).
   es.addEventListener('page', (e) => { try { const p = JSON.parse((e as MessageEvent).data); page.version = p.version; page.text = p.text; page.at = Date.now(); } catch { /* skip */ } });
   es.onerror = () => {  // dropped (a restart, sleep): poll meanwhile; EventSource reconnects by itself

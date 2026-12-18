@@ -19,7 +19,7 @@ test.skip(!fs.existsSync(MODEL), 'needs Kokoro (setup.sh)');
 test('Kokoro speaks replies: /api/tts makes a WAV, and the page plays it sentence by sentence', async ({ recorder, page, rec }) => {
   test.setTimeout(90_000);
   await expect.poll(async () => (await rec.state() as any).voice, { timeout: 30_000 }).toBe('kokoro');
-  const r = await fetch(rec.url + 'api/tts?text=' + encodeURIComponent('Hello there.'));
+  const r = await fetch(rec.url + 'api/tts?text=' + encodeURIComponent('Hello there.'), { headers: { 'X-Show-And-Tell': '1' } });
   expect(r.status).toBe(200);
   expect(r.headers.get('content-type')).toBe('audio/wav');
   expect(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString()).toBe('RIFF');

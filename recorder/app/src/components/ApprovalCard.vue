@@ -22,10 +22,10 @@ const what = computed(() => {
 </script>
 
 <template>
-  <div class="approval" role="group" :aria-label="`Claude wants to ${what.verb}`" :data-tool="a.tool">
+  <div class="approval" role="group" :aria-label="`Needs your OK to ${what.verb}`" :data-tool="a.tool">
     <div class="approval-head">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="M12 8v5M12 16.5v.5"/></svg>
-      <b>Claude wants to {{ what.verb }}</b>
+      <b>Needs your OK to {{ what.verb }}</b>
     </div>
     <p v-if="what.note" class="approval-note">{{ what.note }}</p>
     <pre v-if="what.detail" class="approval-detail">{{ what.detail }}</pre>

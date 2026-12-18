@@ -13,9 +13,11 @@ import { bindPreview } from '../composables/camera';
 import Thread from './Thread.vue';
 import Dock from './Dock.vue';
 import SessionPanel from './SessionPanel.vue';
+import VoicePanel from './VoicePanel.vue';
 import { inApp, needsClaude, terminal } from '../composables/terminal';
 
 const preview = ref<HTMLVideoElement | null>(null);
+const voicePanel = ref(false);
 onMounted(() => bindPreview(preview.value));
 const working = computed(() => server.messages.some((m) => m.state === 'claimed'));
 const now = ref(Date.now());
@@ -26,7 +28,7 @@ const connected = computed(() => working.value || (terminal.claude && !server.cl
   || (!terminal.claude && !terminal.starting && !terminal.launching && server.claudeListening && now.value - terminal.endedAt > 30000));
 const takeOn = computed(() => { void ui.take.on; return takeRunning(); });
 const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Connecting…' : working.value ? 'Working' : server.claudeListening ? 'Listening'
-  : needsClaude.value ? 'Claude isn’t running' : inApp && (terminal.launching || terminal.claude) && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
+  : needsClaude.value ? 'Not running' : inApp && (terminal.launching || terminal.claude) && server.claudeAway ? 'Starting…' : 'Busy, back soon'));
 </script>
 
 <template>
@@ -51,6 +53,11 @@ const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Conn
         <Tip :text="voice.on ? 'Read aloud on' : 'Read aloud off'" v-slot="{ props }">
           <button v-bind="props" id="hdVoice" type="button" class="ht" aria-label="Read replies aloud" :aria-pressed="voice.on" @click="setVoice(!voice.on)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path v-if="voice.on" d="M19 5a10 10 0 0 1 0 14"/><path v-else d="m17 9 4 6m0-6-4 6" stroke-width="1.8"/></svg>
+          </button>
+        </Tip>
+        <Tip text="Voice settings" v-slot="{ props }">
+          <button v-bind="props" id="hdVoiceSettings" type="button" class="ht" aria-label="Voice settings" @click="voicePanel = true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
           </button>
         </Tip>
         <Tip :text="takeOn ? 'Stop the demo recording' : 'Record a demo'" v-slot="{ props }">
@@ -78,5 +85,6 @@ const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Conn
     <SessionPanel v-if="inApp && ui.loaded && !ui.ended && !connected" />
     <Thread />
     <Dock />
+    <VoicePanel v-model:open="voicePanel" />
   </aside>
 </template>

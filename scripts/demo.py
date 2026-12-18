@@ -11,10 +11,22 @@ Steps (JSON list):
   {"hover": "<selector>", "say": "…"}               move there
   {"type": "text", "into": "<selector>", "say": "…"} click the field and type
   {"key": "Enter"}                                  press a key
+  {"key": "k", "meta": true}                        a shortcut (meta, ctrl, alt, shift)
+  {"key": "ArrowLeft", "hold": 600}                 hold a key down (a game), in ms
+  {"drag": "<selector>", "path": [[0, .5], [1, .5]]} press, draw through the points (fractions of the
+                                                    element's box, so -0.1 or 1.1 go around it), release;
+                                                    "ms" sets how long the stroke takes (default 700)
+  {"server": [{"path": "/api/reply", "payload": {…}}]} post to the recorder mid-take (a reply, a Canvas
+                                                    page, rings), as Claude would: the real thing
   {"wait": 800}                                     pause (ms)
   {"scroll": "<selector>"}                          bring it into view
   {"expect": "<selector>", "text": "…", "say": "…"} a check: the element is there (and shows that text);
                                                     passes show ✓ in the caption, fails ✗ (for --proof)
+
+A step whose target isn't on the page stops the take: nothing is posted.
+
+Whole window: with whole=True ("frame": "app" in a --demo spec) the clip shows the entire recorder (header,
+conversation, dock), and selectors starting "app:" (e.g. "app:#hdVoiceSettings") target the recorder itself.
 
 Narration: with narrate=True (and Claude's voice, Kokoro, set up), every caption is also spoken. The
 lines are made before the run, each step lasts at least as long as its line, and the voice is mixed
@@ -79,6 +91,7 @@ PUPPET_JS = r"""(() => {
       c.classList.toggle('up', this.y + 24 + cap.offsetHeight > innerHeight - 12);
     },
     move(x, y) { this.x = x; this.y = y; c.style.transform = `translate(${x}px, ${y}px)`; this.place(); },
+    fast(on) { c.style.transition = on ? 'none' : ''; },  // follow a drag exactly, without gliding
     say(text) { cap.textContent = text || ''; cap.style.opacity = text ? 1 : 0; this.place(); },
     ripple(x, y) { const r = document.createElement('div'); r.className = 'sat-ripple'; r.style.left = x + 'px'; r.style.top = y + 'px';
                    document.body.append(r); setTimeout(() => r.remove(), 700); },
@@ -120,6 +133,10 @@ class Session:
 
     def __init__(self, url):
         self.ws = cdp.WS(url, timeout=10)
+        # The timeout is for connecting. Once open, the reader waits as long as it takes: the Canvas
+        # iframe's connection can go quiet for a long narrated step, and a read timing out there would
+        # end the reader and strand every later reply.
+        self.ws.sock.settimeout(None)
         self.replies, self.lock, self.next_id = {}, threading.Lock(), 0
         self.send_lock = threading.Lock()  # frames from two threads must not interleave on the socket
         self.events = queue.Queue()
@@ -162,6 +179,37 @@ class Session:
         self.alive = False
         self.ws.close()
 
+# A whole-window take that opens on the empty app: the Canvas's and the conversation's own empty states
+# are shown over what's really there (hidden, not removed), and the Canvas page can be brought back in.
+EMPTY_JS = r"""(() => {
+  if (window.__satEmpty) return true;
+  const st = document.createElement('style');
+  st.textContent = `
+    html.sat-empty-canvas .stage iframe#canvas { opacity: 0 !important; pointer-events: none; transition: opacity .6s ease !important; }
+    html.sat-empty-canvas .stage #canvasEmpty { display: grid !important; }
+    html.sat-empty-canvas .stage .field { display: block !important; }
+    html.sat-empty-canvas .head-tools .ht.need-page { visibility: hidden; }
+    html.sat-empty-thread #thread > [data-sat-old] { display: none !important; }
+    html.sat-empty-thread:not(.sat-thread-live) #welcome { display: grid !important; }
+    html.sat-empty-thread.sat-thread-live #welcome { display: none !important; }`;
+  document.head.append(st);
+  const h = document.documentElement;
+  h.classList.add('sat-empty-canvas', 'sat-empty-thread');
+  const thread = document.getElementById('thread');
+  for (const n of thread ? thread.children : []) if (n.id !== 'welcome') n.dataset.satOld = '';
+  // the first message of the take ends the conversation's empty state, as it would for real
+  const mo = new MutationObserver(() => { if ([...thread.children].some((n) => n.id !== 'welcome' && !('satOld' in n.dataset))) h.classList.add('sat-thread-live'); });
+  if (thread) mo.observe(thread, { childList: true });
+  window.__satEmpty = {
+    reveal(what) { if (what === 'canvas' || what === 'all') h.classList.remove('sat-empty-canvas');
+                   if (what === 'thread' || what === 'all') h.classList.remove('sat-empty-thread'); },
+    off() { mo.disconnect(); h.classList.remove('sat-empty-canvas', 'sat-empty-thread', 'sat-thread-live');
+            document.querySelectorAll('[data-sat-old]').forEach((n) => delete n.dataset.satOld);
+            st.remove(); delete window.__satEmpty; },
+  };
+  return true;
+})()"""
+
 
 def cdp_canvas_target(page_ws):
     """A Session on the out-of-process Canvas iframe of the page at page_ws, or None."""
@@ -185,7 +233,7 @@ def spoken(text):
 
 
 class Voice:
-    """Claude's voice for one recording: lines made through the server's /api/tts (Kokoro), cached, and
+    """Claude's voice for one recording: lines made through the server's /api/tts (ElevenLabs or Kokoro), cached, and
     remembered with the moment each was spoken so they can be mixed into the clip. Off without a voice."""
 
     def __init__(self, origin, on):
@@ -199,7 +247,9 @@ class Voice:
             return None
         if text not in self.cache:
             try:
-                with urllib.request.urlopen(f"{self.origin}/api/tts?voice=af_heart&text={urllib.parse.quote(text)}", timeout=30) as r:
+                req = urllib.request.Request(f"{self.origin}/api/tts?voice=af_heart&text={urllib.parse.quote(text)}",
+                                             headers={"X-Show-And-Tell": "1"})
+                with urllib.request.urlopen(req, timeout=30) as r:
                     data = r.read()
             except (OSError, ValueError):
                 self.on = False  # no voice after all: a silent clip, as before
@@ -219,7 +269,7 @@ class Voice:
         """Speak now, and keep the step going until it's said."""
         got = self.line(text)
         if got:
-            self.said.append((time.time(), got[0]))
+            self.said.append((time.time(), got[0], got[1]))
             self.until = time.time() + got[1] + 0.35
 
     def wait(self):
@@ -228,12 +278,21 @@ class Voice:
             time.sleep(left)
 
 
-def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", outro=""):
+def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", outro="", whole=False,
+        captions=None, start_empty=False, act=None):
     """Play the steps in the Canvas and record it. Returns (ok, message).
     label prefixes every caption ("Before", "After"); each expect step's result is appended to checks.
     narrate: Claude talks you through it. Each step's "voice" is what's said (its "say" is only the
     caption; without a "voice", the caption is read). intro and outro are said at the start and end.
-    A check says its "voice" when it passes, and what it actually saw when it doesn't."""
+    A check says its "voice" when it passes, and what it actually saw when it doesn't.
+    whole: record the whole recorder window (header, conversation, dock), not just the Canvas. Selectors
+    starting "app:" then target the recorder itself; the rest are in the Canvas, as always.
+    captions: show each step's "say" in a bubble by the cursor. Default: only when nothing is spoken
+    (a narrated take says it already).
+    start_empty (whole only): the take opens on the empty Canvas and an empty conversation; a step
+    {"reveal": "canvas"} brings the Canvas page in. The real thread is never touched, only hidden;
+    messages that arrive during the take show as they would in an empty conversation.
+    act(path, payload): posts a step's "server" calls to the recorder (record.py passes its api)."""
     checks = checks if checks is not None else []
     v = Voice(origin, narrate)
     # Written for the ear (any step has a "voice"): only those lines are said, and the captions stay quiet.
@@ -250,6 +309,7 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
     frames_dir = tempfile.mkdtemp(prefix="show-and-tell-demo-")
     frames, stop = [], threading.Event()
     fs = None
+    cleanup = lambda: None  # noqa: E731
     try:
         s.call("Page.enable")
         geo = json.loads(s.call("Runtime.evaluate", returnByValue=True, expression=
@@ -294,7 +354,62 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
             res = fs.call("Runtime.evaluate", returnByValue=True, awaitPromise=True, expression=expr, **kw)
             return res.get("result", {}).get("value")
 
-        js(PUPPET_JS)
+        # The cursor and caption: drawn in the Canvas, or over the whole window (in an isolated world of
+        # the recorder page, so it can't clash with the app's own scripts).
+        if whole:
+            mctx = s.call("Page.createIsolatedWorld", frameId=tree["frame"]["id"], worldName="show-and-tell-demo")["executionContextId"]
+
+            def pjs(expr):
+                res = s.call("Runtime.evaluate", returnByValue=True, awaitPromise=True, expression=expr, contextId=mctx)
+                return res.get("result", {}).get("value")
+        else:
+            pjs = js
+        pjs(PUPPET_JS)
+        if captions is None:
+            captions = not v.on
+        if whole and start_empty:
+            pjs(EMPTY_JS)
+        # Focus mode is the browser's own full screen, which a synthetic Escape can't leave: a take starts
+        # out of it, and one that went in (a step clicked it) comes back out at the end.
+        leave_fs = "(async () => { if (document.fullscreenElement) { await document.exitFullscreen(); await new Promise((r) => setTimeout(r, 400)); } })()"
+        if whole:
+            pjs(leave_fs)
+            # the real mouse may still rest where the last take ended (a tooltip showing): park it mid-stage
+            s.call("Input.dispatchMouseEvent", type="mouseMoved", x=fx + fw / 2, y=fy + fh / 2)
+            pjs("document.activeElement && document.activeElement !== document.body && document.activeElement.blur()")  # no focus ring left over
+            time.sleep(0.4)
+        cleanup = lambda: pjs("window.__satPuppet && __satPuppet.done(); window.__satEmpty && __satEmpty.off();" + (leave_fs if whole else ""))  # noqa: E731
+
+        def bubble(text):
+            pjs(f"__satPuppet.say({json.dumps(text if captions else '')})")
+        # The cursor's coordinates are the window's (whole) or the Canvas's; input always goes to the window.
+        ox, oy = (0, 0) if whole else (fx, fy)
+
+        def in_app(sel):
+            return whole and sel.startswith("app:")
+
+        def locate(sel):
+            """Where sel is, in the cursor's coordinates (scrolled into view), or None."""
+            if in_app(sel):
+                return pjs(f"__satPuppet.rect({json.dumps(sel[4:])})")
+            pt = js(f"(() => {{ const el = document.querySelector({json.dumps(sel)}); if (!el) return null;"
+                    " el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect();"
+                    " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+            return [pt[0] + fx - ox, pt[1] + fy - oy] if pt else None
+
+        def box(sel):
+            """sel's box [left, top, width, height], in the cursor's coordinates, or None."""
+            expr = ("(() => {{ const el = document.querySelector({}); if (!el) return null; el.scrollIntoView({{ block: 'nearest' }});"
+                    " const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }})()")
+            if in_app(sel):
+                return pjs(expr.format(json.dumps(sel[4:])))
+            b = js(expr.format(json.dumps(sel)))
+            return [b[0] + fx - ox, b[1] + fy - oy, b[2], b[3]] if b else None
+
+        def text_of(sel):
+            expr = ("(() => {{ const el = document.querySelector({}); if (!el) return null;"
+                    " el.scrollIntoView({{ block: 'nearest' }}); return (el.innerText ?? el.value ?? el.textContent ?? '').trim(); }})()")
+            return pjs(expr.format(json.dumps(sel[4:]))) if in_app(sel) else js(expr.format(json.dumps(sel)))
 
         # Record: collect screencast frames with their timestamps until we stop.
         def collect():
@@ -334,12 +449,12 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
             # Zoom in on the pointer (the point stays where it is, so input coordinates still hold), then back out.
             view("scale(1.5)" if on else "none", x, y, 0.8 if on else 0.9)
 
-        cx, cy = fw / 2, fh / 2
+        cx, cy = (vw / 2, vh / 2) if whole else (fw / 2, fh / 2)
         def caption(text):
             return f"{label} · {text}" if label and text else text
 
         if intro:  # "Here's how it works right now…" over the label, before anything moves
-            js(f"__satPuppet.say({json.dumps(label or intro)})")
+            bubble(label or intro)
             v.say(intro)
             v.wait()
         for step in steps:
@@ -348,18 +463,17 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
                 raise RuntimeError(f"stopped, {why}. Nothing was posted; run it again with the window in front")
             if step.get("expect"):
                 sel, want = step["expect"], step.get("text")
-                got = js(f"(() => {{ const el = document.querySelector({json.dumps(sel)}); if (!el) return null;"
-                         " el.scrollIntoView({ block: 'nearest' }); return (el.innerText ?? el.value ?? el.textContent ?? '').trim(); })()")
+                got = text_of(sel)
                 ok = got is not None and (want is None or str(want) in got)
                 what = step.get("say") or (f"{sel} shows “{want}”" if want is not None else f"{sel} is there")
                 checks.append({"what": what, "ok": ok, "got": None if got is None else got[:80]})
-                pt = js(f"__satPuppet.rect({json.dumps(sel)})") if got is not None else None
+                pt = locate(sel) if got is not None else None
                 if pt:
                     cx, cy = pt
-                    js(f"__satPuppet.move({cx}, {cy})")
+                    pjs(f"__satPuppet.move({cx}, {cy})")
                     time.sleep(0.8)
-                    js(f"__satPuppet.ripple({cx}, {cy})")
-                js(f"__satPuppet.say({json.dumps(caption(('✓ ' if ok else '✗ ') + what))})")
+                    pjs(f"__satPuppet.ripple({cx}, {cy})")
+                bubble(caption(('✓ ' if ok else '✗ ') + what))
                 if ok:
                     v.say(step.get("voice") or what)
                 elif got is None:
@@ -369,22 +483,29 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
                 time.sleep(1.6)
                 v.wait()
                 continue
+            for call in step.get("server") or []:  # the recorder does it for real: a reply, a page, rings
+                if not act:
+                    raise RuntimeError("this demo posts to the recorder, which only works through record.py --demo")
+                act(call["path"], call.get("payload") or {})
+            if step.get("server"):
+                time.sleep(step.get("settle", 1200) / 1000)  # let a new Canvas page load before anything else
+            if step.get("reveal") and whole and start_empty:
+                pjs(f"__satEmpty.reveal({json.dumps(step['reveal'])})")
             if step.get("say") is not None:
-                js(f"__satPuppet.say({json.dumps(caption(step['say']))})")
+                bubble(caption(step['say']))
             if line_for(step):
                 v.say(line_for(step))
             target = step.get("click") or step.get("hover") or step.get("into") or step.get("scroll")
             if target:
-                pt = js(f"__satPuppet.rect({json.dumps(target)})")
-                if not pt:
-                    js(f"__satPuppet.say({json.dumps('(couldn’t find ' + target + ')')})")
-                    time.sleep(1.2)
-                    continue
+                pt = locate(target)
+                if not pt:  # a step that can't happen would leave a clip that says one thing and shows another
+                    raise RuntimeError(f"couldn't find {target} on the page. Nothing was posted; fix the step and run it again")
                 cx, cy = pt
-                js(f"__satPuppet.move({cx}, {cy})")
+                pjs(f"__satPuppet.move({cx}, {cy})")
                 time.sleep(0.85)
-                s.call("Input.dispatchMouseEvent", type="mouseMoved", x=fx + cx, y=fy + cy)
-            zoomed = bool((step.get("click") or step.get("into")) and step.get("zoom", True))
+                s.call("Input.dispatchMouseEvent", type="mouseMoved", x=ox + cx, y=oy + cy)
+            # (the zoom scales the Canvas, so a whole-window take doesn't zoom)
+            zoomed = bool((step.get("click") or step.get("into")) and step.get("zoom", True)) and not whole
             if zoomed:
                 zx = cx
                 if step.get("type") and step.get("into"):  # aim at the middle of where the text will go
@@ -397,31 +518,73 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
                 time.sleep(0.9)
             if step.get("click") or step.get("into"):
                 for t in ("mousePressed", "mouseReleased"):
-                    s.call("Input.dispatchMouseEvent", type=t, x=fx + cx, y=fy + cy, button="left", clickCount=1)
-                js(f"__satPuppet.ripple({cx}, {cy})")
+                    s.call("Input.dispatchMouseEvent", type=t, x=ox + cx, y=oy + cy, button="left", clickCount=1)
+                pjs(f"__satPuppet.ripple({cx}, {cy})")
                 time.sleep(0.5)
             if step.get("type") is not None:
                 text = str(step["type"])
                 for i, ch in enumerate(text):
                     s.call("Input.insertText", text=ch)
                     if i % 3 == 2 or i == len(text) - 1:  # keep the typing in focus
-                        pt = js(f"__satPuppet.caret({json.dumps(step.get('into'))})")
+                        into = step.get("into") or ""
+                        pt = (pjs(f"__satPuppet.caret({json.dumps(into[4:])})") if in_app(into) else
+                              None if whole else js(f"__satPuppet.caret({json.dumps(into)})"))
                         if pt:
-                            js(f"__satPuppet.move({pt[0] + 4}, {pt[1] + 6})")
+                            pjs(f"__satPuppet.move({pt[0] + 4}, {pt[1] + 6})")
                     time.sleep(0.05)
                 time.sleep(0.5)
+            if step.get("drag"):
+                b = box(step["drag"])
+                if not b:
+                    raise RuntimeError(f"couldn't find {step['drag']} on the page. Nothing was posted; fix the step and run it again")
+                pts = [(b[0] + b[2] * px, b[1] + b[3] * py) for px, py in step.get("path") or [[0, .5], [1, .5]]]
+                pjs(f"__satPuppet.move({pts[0][0]}, {pts[0][1]})")
+                time.sleep(0.85)
+                s.call("Input.dispatchMouseEvent", type="mouseMoved", x=ox + pts[0][0], y=oy + pts[0][1])
+                s.call("Input.dispatchMouseEvent", type="mousePressed", x=ox + pts[0][0], y=oy + pts[0][1], button="left", clickCount=1)
+                pjs("__satPuppet.fast(true)")
+                # Paced by the clock, not by the points: the stroke takes "ms" (default 0.7 s) however slow
+                # each input event is, at the point the time says (so a busy page skips points, never lags).
+                seg = [((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5 for (x1, y1), (x2, y2) in zip(pts, pts[1:])]
+                total, dur, t0d = sum(seg) or 1.0, step.get("ms", 700) / 1000, time.time()
+                while True:
+                    f = min(1.0, (time.time() - t0d) / dur)
+                    d, i = f * total, 0
+                    while i < len(seg) - 1 and d > seg[i]:
+                        d -= seg[i]
+                        i += 1
+                    k = d / seg[i] if seg[i] else 1.0
+                    x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k
+                    y = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k
+                    s.call("Input.dispatchMouseEvent", type="mouseMoved", x=ox + x, y=oy + y, button="left", buttons=1)
+                    pjs(f"__satPuppet.move({x}, {y})")
+                    if f >= 1.0:
+                        break
+                s.call("Input.dispatchMouseEvent", type="mouseReleased", x=ox + pts[-1][0], y=oy + pts[-1][1], button="left", clickCount=1)
+                pjs("__satPuppet.fast(false)")
+                cx, cy = pts[-1]
+                time.sleep(0.4)
             if step.get("key"):
                 k = step["key"]
-                glyph = {"Enter": "⏎", "Escape": "esc", "Tab": "⇥", "Backspace": "⌫"}.get(k, k)
-                js(f"__satPuppet.key({json.dumps(k)}, {json.dumps(glyph)})")
+                mods = (1 if step.get("alt") else 0) | (2 if step.get("ctrl") else 0) | (4 if step.get("meta") else 0) | (8 if step.get("shift") else 0)
+                glyph = {"Enter": "⏎", "Escape": "esc", "Tab": "⇥", "Backspace": "⌫", "ArrowLeft": "←", "ArrowRight": "→",
+                         "ArrowUp": "↑", "ArrowDown": "↓", "Space": "space"}.get(k, k.upper() if len(k) == 1 else k)
+                glyph = ("⌃" if step.get("ctrl") else "") + ("⌥" if step.get("alt") else "") + ("⇧" if step.get("shift") else "") + ("⌘" if step.get("meta") else "") + glyph
+                pjs(f"__satPuppet.key({json.dumps(k)}, {json.dumps(glyph)})")
                 time.sleep(0.25)
-                code = {"Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8}.get(k, 0)
+                code = {"Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8, "Space": 32, "ArrowLeft": 37, "ArrowUp": 38,
+                        "ArrowRight": 39, "ArrowDown": 40}.get(k, ord(k.upper()) if len(k) == 1 else 0)
                 text = {"Enter": "\r", "Tab": "\t"}.get(k)
-                down = dict(type="keyDown", key=k, code=k, windowsVirtualKeyCode=code)
+                kcode = f"Key{k.upper()}" if len(k) == 1 and k.isalpha() else k
+                down = dict(type="keyDown", key=k, code=kcode, windowsVirtualKeyCode=code, modifiers=mods)
                 if text:  # a real keypress (Enter submits forms only with its text)
                     down.update(text=text, unmodifiedText=text)
+                key = {"Space": " "}.get(k, k)
+                down.update(key=key)
                 s.call("Input.dispatchKeyEvent", **down)
-                s.call("Input.dispatchKeyEvent", type="keyUp", key=k, code=k, windowsVirtualKeyCode=code)
+                if step.get("hold"):  # held down, like playing a game ("hold": ms)
+                    time.sleep(step["hold"] / 1000)
+                s.call("Input.dispatchKeyEvent", type="keyUp", key=key, code=kcode, windowsVirtualKeyCode=code, modifiers=mods)
                 time.sleep(0.5)
             if zoomed:
                 time.sleep(0.5)
@@ -435,15 +598,23 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
         why = interrupted()
         if why:
             raise RuntimeError(f"stopped, {why}. Nothing was posted; run it again with the window in front")
-        js("__satPuppet.say('')")
+        pjs("__satPuppet.say('')")
         time.sleep(0.8)
-        js("__satPuppet.done()")
+        pjs("__satPuppet.done()")
+        if whole and start_empty:
+            pjs("__satEmpty.off()")
+        if whole:
+            pjs(leave_fs)
         time.sleep(0.4)
         s.call("Page.stopScreencast")
         stop.set()
         collector.join(timeout=3)
     except (OSError, ConnectionError, RuntimeError, TimeoutError, KeyError, ValueError, TypeError) as e:
         stop.set()
+        try:  # a take that stops partway mustn't leave its cursor on the page for the next one
+            cleanup()
+        except Exception:  # noqa: BLE001
+            pass
         return False, f"The demo stopped: {e}"
     finally:
         s.close()
@@ -465,11 +636,15 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
             f.write(f"file '{path}'\nduration {max(0.0005, t2 - t):.4f}\n")
         f.write(f"file '{frames[-1][1]}'\n")
     # Frames come at whatever scale Chrome sends; crop by proportion of the viewport.
-    crop = f"crop=iw*{fw / vw:.5f}:ih*{fh / vh:.5f}:iw*{fx / vw:.5f}:ih*{fy / vh:.5f}"
+    crop = "" if whole else f"crop=iw*{fw / vw:.5f}:ih*{fh / vh:.5f}:iw*{fx / vw:.5f}:ih*{fy / vh:.5f},"
+    # Lines never talk over each other: each step waits for its line, so an overlap means a bug.
+    for (t1, _, d1), (t2, _, _) in zip(v.said, v.said[1:]):
+        if t2 < t1 + d1 - 0.05:
+            return False, f"two voice lines overlap ({t1 + d1 - t2:.1f} s), so it wasn't posted"
     # The narration: each line delayed to when its caption appeared, mixed into one track.
     t0 = frames[0][0]
     voice_in, voice_mix = [], []
-    for i, (t, path) in enumerate(v.said):
+    for i, (t, path, _) in enumerate(v.said):
         voice_in += ["-i", path]
         ms = max(0, int((t - t0) * 1000))
         voice_mix.append(f"[{i + 1}:a]adelay={ms}|{ms}[a{i}]")
@@ -481,7 +656,7 @@ def run(origin, steps, out_mp4, label="", checks=None, narrate=False, intro="", 
         audio = ["-filter_complex", mix, "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-b:a", "128k", "-shortest"]
     planned = frames[-1][0] + 0.5 - t0  # the take, start to end, plus the last frame's half second
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing, *voice_in,
-                        "-vf", f"{crop},scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30", *audio, "-t", f"{planned:.3f}", "-pix_fmt", "yuv420p",
+                        "-vf", f"{crop}scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30", *audio, "-t", f"{planned:.3f}", "-pix_fmt", "yuv420p",
                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-movflags", "+faststart", out_mp4],
                        capture_output=True, text=True)
     shutil.rmtree(frames_dir, ignore_errors=True)
