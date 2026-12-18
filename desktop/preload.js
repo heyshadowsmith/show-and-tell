@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('showAndTellApp', {
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   startClaude: () => ipcRenderer.invoke('claude:start'),
   stopClaude: () => ipcRenderer.invoke('claude:stop'),
+  busy: (on) => ipcRenderer.send('app:busy', !!on),   // recording: keep full speed in the background
   approvals: () => ipcRenderer.invoke('approval:pending'),
   answer: (id, choice) => ipcRenderer.invoke('approval:answer', { id, choice }),
   onAsk: on('approval:ask'), onGone: on('approval:gone'),

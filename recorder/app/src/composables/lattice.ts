@@ -1,13 +1,16 @@
 // The empty Canvas's background: contours. Faint topographic lines drift slowly; near the pointer the
 // nearest lines light up lime and ripple. (It replaced the corner lattice; the name stayed.)
-// Drawn only while the empty Canvas shows; it holds still for prefers-reduced-motion.
+// Drawn only while the empty Canvas shows. Energy: it draws once and holds still; it animates only
+// while the pointer's light moves or settles (a full-window canvas redrawn every frame kept the GPU
+// process at ~110% CPU), and not at all for prefers-reduced-motion.
 export function lattice(stage: HTMLElement, field: HTMLElement) {
   const cv = field.querySelector('canvas')!, ctx = cv.getContext('2d')!;
   const STEP = 6, GAP = 46, R = 120;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let tx = 0, ty = 0, x = -999, y = -999, lit = 0, want = 0, raf = 0;
+  let clock = 0, last = 0;  // time that runs only while it animates, so the lines never jump on restart
   const draw = (t: number) => {
-    const W = cv.clientWidth, H = cv.clientHeight, dpr = devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight, dpr = 1;  // Energy/memory: faint lines don't need Retina (¼ the pixels)
     if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -32,9 +35,12 @@ export function lattice(stage: HTMLElement, field: HTMLElement) {
     raf = 0;
     if (field.offsetParent === null || document.hidden) return;  // something is on the Canvas, or the tab is away
     x += (tx - x) * 0.16; y += (ty - y) * 0.16; lit += (want - lit) * 0.08;
-    draw(t);
-    // Keep drifting while shown; with reduced motion, only while the pointer's light settles.
-    if (!still.matches || Math.abs(tx - x) + Math.abs(ty - y) > 0.3 || Math.abs(want - lit) > 0.01) raf = requestAnimationFrame(tick);
+    if (last) clock += Math.min(t - last, 50);
+    last = t;
+    draw(clock);
+    // Only while the pointer's light moves or settles; then it holds still and costs nothing.
+    if (Math.abs(tx - x) + Math.abs(ty - y) > 0.3 || Math.abs(want - lit) > 0.01 || (!still.matches && lit > 0.01)) raf = requestAnimationFrame(tick);
+    else last = 0;
   };
   const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
   stage.addEventListener('pointermove', (e: PointerEvent) => {

@@ -156,3 +156,14 @@ body[data-focus] .term { display: none !important; }
 .approval .other { margin-left: auto; padding: 0; border: 0; background: none; color: var(--ui-muted-foreground); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
 .approval .other:hover { color: var(--ui-foreground); }
 .approval button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+
+/* Energy: looping animations stop while the window is hidden (see page.ts). */
+html[data-away] *, html[data-away] *::before, html[data-away] *::after { animation-play-state: paused !important; }
+/* Energy: any looping animation makes Chromium draw (and macOS composite) the whole window 60 times a
+   second; even one pulsing 9px dot cost ~60% of a core. So loops step instead, at about 5 frames a
+   second: they still read as motion, and the frames in between are free (measured: ~100% -> ~30%
+   of a core while Claude works). Per-keyframe timing, so a 0%-50%-100% loop gets 2× the steps. */
+.st-shimmer { animation-duration: 1.8s; animation-timing-function: steps(9, jump-none); }
+.st-scanline, .st-skel, .st-spot, .st-say-wave i { animation-timing-function: steps(4, jump-none); }
+.session-dot, .lc, .lb, .rec-time i, .live-dot, .take-pill i, .logo .lrec, .animate-pulse { animation-timing-function: steps(3, jump-none) !important; }
+.spinner { animation-timing-function: steps(8) !important; }

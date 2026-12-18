@@ -50,7 +50,7 @@ function createWindow() {
     ...(seen ? saved : area), minWidth: 900, minHeight: 560, title: 'Show & Tell', backgroundColor: '#0b0d12',
     titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 31 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true,
-      backgroundThrottling: false },  // clips keep recording while you work in another app
+      backgroundThrottling: true },  // Energy: throttled in the background; off only while a clip or take records (app:busy)
   });
   const wc = win.webContents;
   // The window only ever shows the recorder. Links open in the user's browser.
@@ -98,6 +98,7 @@ function ipc() {
   handle('claude:stop', () => term.stopClaude());
   handle('approval:pending', () => approvals.pending());
   handle('approval:answer', (v) => approvals.answer(String(v?.id || ''), String(v?.choice || '')));
+  ipcMain.on('app:busy', (e, busy) => { if (ok(e) && win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(!busy); });
   ipcMain.on('term:write', (e, d) => { if (ok(e) && typeof d === 'string') term.write(d); });
   ipcMain.on('term:resize', (e, s) => { if (ok(e)) term.resize(s || {}); });
 }

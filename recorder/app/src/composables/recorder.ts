@@ -35,7 +35,10 @@ export async function useNative(src: { url: string; name: string; kind: string }
 // to 15, a demo take to 30, and it drops back as soon as they stop.
 const CAPTURE_FPS = { idle: 1, clip: 15, take: 30 };
 const captureConstraints = (fps: number) => ({ width: { max: 1920 }, height: { max: 1920 }, frameRate: { max: fps } });
+let busySent: boolean | null = null;
 export async function syncCapture() {
+  const busy = !!(take || clip);
+  if (busy !== busySent) { busySent = busy; (window as any).showAndTellApp?.busy?.(busy); }
   const track = screenStream?.getVideoTracks()[0] as (MediaStreamTrack & { _fps?: number }) | undefined;
   if (!track) return;
   const fps = take ? CAPTURE_FPS.take : clip ? CAPTURE_FPS.clip : CAPTURE_FPS.idle;

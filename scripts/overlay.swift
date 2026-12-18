@@ -560,9 +560,17 @@ final class StatusCtl {
             p.orderFrontRegardless()
             views.append(v)
         }
-        Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in
-            let toasting = self.toastAt.map { Date().timeIntervalSince1970 - $0 < 5 } ?? false
-            if self.countdown != nil || toasting { self.redraw() }  // busy animates itself (layers)
+    }
+
+    // Energy: the 30 fps redraw timer runs only while a countdown or toast is showing (it used to tick
+    // all the time, waking the Mac ~30 times a second for nothing). Busy animates itself (layers).
+    var frameTimer: Timer? = nil
+    func animate() {
+        guard frameTimer == nil else { return }
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { t in
+            let toasting = self.toastAt.map { Date().timeIntervalSince1970 - $0 < 5.5 } ?? false
+            self.redraw()
+            if self.countdown == nil && !toasting { t.invalidate(); self.frameTimer = nil }
         }
     }
 
@@ -581,9 +589,11 @@ final class StatusCtl {
             for v in views { v.setBusy(false, pillAt: nil) }
         case "toast":
             toast = arg; toastAt = Date().timeIntervalSince1970
+            animate()
         case "countdown":
             var n = Int(arg) ?? 3
             countdown = n
+            animate()
             countdownTimer?.invalidate()
             countdownTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { t in
                 n -= 1
