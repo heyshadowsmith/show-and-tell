@@ -41,19 +41,31 @@ conversation's recordings are deleted when it ends.
 
 ## Install
 
+Download **Show-and-Tell-<version>-<chip>.dmg** (`arm64` for Apple Silicon, `x86_64` for Intel), open it and
+drag **Show & Tell** to Applications. The first time, right-click it and choose **Open** (it's signed ad hoc).
+Its first launch downloads the speech and voice models (about 270 MB) and asks for microphone and Screen
+Recording access. That's all: Python, ffmpeg, Whisper and the helpers are inside the app, and it doesn't need
+Homebrew, Xcode or anything in `~/.claude`. You only need [Claude Code](https://claude.com/claude-code).
+
+To build the DMG yourself, on a Mac with the chip you're building for (needs Node and Xcode's command line tools):
+
+```bash
+bash scripts/build_dmg.sh   # writes dist/Show-and-Tell-<version>-<chip>.dmg
+```
+
+### As a Claude Code skill (optional)
+
+To use Show & Tell from any terminal, with the recorder in Chrome:
+
 ```bash
 git clone https://github.com/heyshadowsmith/show-and-tell ~/.claude/skills/show-and-tell
 bash ~/.claude/skills/show-and-tell/scripts/setup.sh   # ffmpeg, faster-whisper, the overlay
 ```
 
-macOS and Google Chrome. The first recording asks for Screen Recording and
-microphone access.
+`setup.sh` uses Homebrew. Google Chrome is needed in this mode. `scripts/build_app.sh` builds a lighter app
+that runs from this folder instead of carrying its own copy, which is handy while working on Show & Tell.
 
 ### The Mac app
-
-```bash
-bash ~/.claude/skills/show-and-tell/scripts/build_app.sh   # needs Node; installs to /Applications
-```
 
 Open **Show & Tell** from Spotlight, Launchpad or the Dock, with no Claude session running. Record or type
 right away: messages wait until a Claude connects. Pick a folder and click **Start Claude**, or open the

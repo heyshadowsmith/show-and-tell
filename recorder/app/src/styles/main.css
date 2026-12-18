@@ -103,20 +103,33 @@ body[data-app] .wrap > .head { padding-left: 92px; -webkit-app-region: drag; }
 body[data-app] .chat-head { -webkit-app-region: drag; }
 body[data-app] :is(.head, .chat-head) :is(button, a, .head-tools) { -webkit-app-region: no-drag; }
 body[data-app] aside { grid-template-rows: auto auto auto 1fr auto; }
-body[data-app] aside > .connect { grid-row: 3; }
+body[data-app] aside > .session { grid-row: 3; }
 body[data-app] aside > .thread { grid-row: 4; }
 body[data-app] aside > .controls.dock { grid-row: 5; }
-.connect { margin: 14px 16px 0; padding: 14px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--panel-2); font-size: 13.5px; }
-.connect p { margin: 0 0 12px; color: var(--ui-muted-foreground); }
-.connect p b { color: var(--ui-foreground); font-weight: 600; }
-.connect-row { display: flex; align-items: center; gap: 8px; }
-.connect button { font: 600 13px var(--ui-font-sans); border-radius: 8px; padding: 8px 12px; cursor: pointer; border: 1px solid transparent; }
-.connect .go { background: var(--ui-primary); color: var(--ui-primary-foreground); flex: none; }
-.connect .where { display: flex; align-items: center; gap: 7px; min-width: 0; background: transparent; border-color: var(--ui-border); color: var(--ui-foreground); font-weight: 500; }
-.connect .where:hover { background: var(--ui-muted); }
-.connect .where svg { width: 14px; height: 14px; flex: none; color: var(--ui-muted-foreground); }
-.connect .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.connect button:focus-visible, .term-bar button:focus-visible, .term-grip:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.session { position: relative; margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--ui-border); border-radius: 10px; background: var(--panel-2); font-size: 13px; }
+.session-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.session-row > b { font-weight: 600; color: var(--ui-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-dot { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #5b6372; }
+.session[data-state="starting"] .session-dot { background: #f5b13d; animation: st-pulse 1.2s ease-in-out infinite; }
+.session:is([data-state="connected"], [data-state="elsewhere"]) .session-dot { background: var(--ui-primary); }
+.session[data-state="working"] .session-dot { background: var(--ui-primary); animation: st-pulse 1s ease-in-out infinite; }
+@keyframes st-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .session-dot { animation: none !important; } }
+.session p { margin: 8px 0 0; color: var(--ui-muted-foreground); }
+.session p.slow { color: #f5b13d; }
+.session button { font: 600 12.5px var(--ui-font-sans); border-radius: 7px; padding: 6px 10px; cursor: pointer; border: 1px solid transparent; }
+.session button:disabled { cursor: default; }
+.session .go { margin-left: auto; background: var(--ui-primary); color: var(--ui-primary-foreground); flex: none; }
+.session .stop { margin-left: auto; flex: none; background: transparent; border-color: var(--ui-border); color: var(--ui-foreground); }
+.session .stop:hover:not(:disabled) { border-color: #e5484d; color: #ff8a8d; }
+.session .where { display: flex; align-items: center; gap: 6px; min-width: 0; background: transparent; border-color: var(--ui-border); color: var(--ui-muted-foreground); font-weight: 500; padding: 4px 8px; }
+.session .where:hover:not(:disabled) { background: var(--ui-muted); color: var(--ui-foreground); }
+.session .where:disabled { border-color: transparent; }
+.session .where svg { width: 13px; height: 13px; flex: none; }
+.session .where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session .log { display: block; margin: 6px 0 0 17px; padding: 0; border: 0; background: none; color: var(--ui-muted-foreground); font-weight: 500; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.session .log:hover { color: var(--ui-foreground); }
+.session button:focus-visible, .term-bar button:focus-visible, .term-grip:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
 .term { position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-top: 1px solid var(--ui-border); }
 body[data-focus] .term { display: none !important; }
 .term-grip { position: absolute; inset: -4px 0 auto; height: 9px; cursor: row-resize; z-index: 6; touch-action: none; }
@@ -127,3 +140,19 @@ body[data-focus] .term { display: none !important; }
 .term-bar button:hover { background: var(--ui-muted); color: var(--ui-foreground); }
 .term-bar svg { width: 15px; height: 15px; }
 .term-host { flex: 1 1 auto; min-height: 0; margin: 0 8px 8px 20px; overflow: hidden; }
+
+/* Claude's permission requests in the thread (the app's PermissionRequest hook): Allow, Deny, or the terminal's own choices. */
+.approval { margin: 4px 0 10px; padding: 11px 12px; border: 1px solid #f5b13d; border-radius: 10px; background: rgba(245, 177, 61, .08); font-size: 13px; }
+.approval-head { display: flex; align-items: center; gap: 8px; color: #ffd38a; }
+.approval-head svg { width: 16px; height: 16px; flex: none; }
+.approval-head b { font-weight: 600; }
+.approval-note { margin: 6px 0 0; color: var(--ui-muted-foreground); }
+.approval-detail { margin: 8px 0 0; padding: 7px 9px; max-height: 160px; overflow: auto; border-radius: 7px; background: #0b0d12; color: var(--ui-foreground); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.approval-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.approval button { font: 600 12.5px var(--ui-font-sans); border-radius: 7px; padding: 6px 12px; cursor: pointer; border: 1px solid transparent; }
+.approval .allow { background: var(--ui-primary); color: var(--ui-primary-foreground); }
+.approval .deny { background: transparent; border-color: var(--ui-border); color: var(--ui-foreground); }
+.approval .deny:hover { border-color: #e5484d; color: #ff8a8d; }
+.approval .other { margin-left: auto; padding: 0; border: 0; background: none; color: var(--ui-muted-foreground); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.approval .other:hover { color: var(--ui-foreground); }
+.approval button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }

@@ -16,6 +16,8 @@ fi
 
 cd "$SKILL/desktop"
 npm ci --no-fund --no-audit
+# npm ci sometimes leaves Electron without its binary (its download step didn't run): fetch it then.
+[ -d node_modules/electron/dist/Electron.app/Contents/Frameworks ] || node node_modules/electron/install.js
 chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper   # the npm package ships it without the bit
 
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT

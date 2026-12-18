@@ -9,9 +9,41 @@ const HOME_DIR = process.env.SHOW_AND_TELL_HOME || path.join(os.homedir(), '.sho
 const LOG = path.join(HOME_DIR, 'session.log');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Where the skill lives: written into the app when it's built (skill.json); the repo, run from source. */
+/** The runtime built into the app (scripts/build_dmg.sh): the skill's files, Python with its packages, and
+ *  ffmpeg, whisper-server and the Swift helpers. '' when run from source or from a build_app.sh build. */
+function runtimeDir() {
+  const dir = process.resourcesPath ? path.join(process.resourcesPath, 'runtime') : '';
+  return dir && fs.existsSync(path.join(dir, 'python', 'bin', 'python3')) ? dir : '';
+}
+
+/** Where the runtime is linked, a path without spaces for Claude's commands (the app's own has "&" in it). */
+const LINK = path.join(HOME_DIR, 'app');
+
+/** Point ~/.show-and-tell/app at this app's runtime. Done at every launch: the app may have moved. */
+function linkRuntime() {
+  const dir = runtimeDir();
+  if (!dir) return '';
+  fs.mkdirSync(HOME_DIR, { recursive: true });
+  let current = '';
+  try { current = fs.readlinkSync(LINK); } catch { /* none yet */ }
+  if (current !== dir) {
+    const tmp = `${LINK}.${process.pid}`;
+    fs.rmSync(tmp, { force: true });
+    fs.symlinkSync(dir, tmp);
+    fs.renameSync(tmp, LINK);  // replaces the old link in one step
+  }
+  return LINK;
+}
+
+/** Where the skill lives: the app's runtime; else written into the app when built (skill.json); else the repo. */
 function skillDir() {
+  if (runtimeDir()) return LINK;
   try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'skill.json'), 'utf8')).dir; } catch { return path.dirname(__dirname); }
+}
+
+/** The Python that runs record.py: the app's own, or the Mac's. */
+function python() {
+  return runtimeDir() ? path.join(LINK, 'python', 'bin', 'python3') : 'python3';
 }
 
 /** Apps opened from the Dock get a bare PATH, without Homebrew: ask the user's own shell for theirs. */
@@ -55,7 +87,7 @@ async function ensure(cdpPort) {
   const log = fs.openSync(LOG, 'a');
   const env = { ...process.env, PATH: await userPath(), SHOW_AND_TELL_APP: '1', SHOW_AND_TELL_CDP_PORT: String(cdpPort) };
   const out = process.env.SHOW_AND_TELL_OUT_ROOT ? ['--out-root', process.env.SHOW_AND_TELL_OUT_ROOT] : [];
-  const child = spawn('python3', [path.join(skillDir(), 'scripts', 'record.py'), '--serve', ...out], { env, stdio: ['ignore', log, log], detached: true });
+  const child = spawn(python(), [path.join(skillDir(), 'scripts', 'record.py'), '--serve', ...out], { env, stdio: ['ignore', log, log], detached: true });
   fs.closeSync(log);
   let failed = '';
   child.on('error', (e) => { failed = e.message; });
@@ -84,4 +116,4 @@ async function busy() {
   return s.recording ? 'clip' : '';
 }
 
-module.exports = { ensure, current, end, busy, skillDir, userPath, HOME_DIR, LOG };
+module.exports = { ensure, current, end, busy, skillDir, runtimeDir, linkRuntime, python, userPath, HOME_DIR, LOG };

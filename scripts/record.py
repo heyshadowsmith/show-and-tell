@@ -58,7 +58,17 @@ RECORDER_DIR = os.environ.get("SHOW_AND_TELL_RECORDER_DIR") or os.path.join(os.p
 # the port and the CDP port, so a test server never touches a real conversation. SHOW_AND_TELL_NO_NATIVE skips
 # the native overlay and iPhone bridge (no global hotkeys, no windows); SHOW_AND_TELL_TEST adds test-only hooks.
 TOOLS_DIR = os.path.expanduser("~/.show-and-tell")
-VENV_PY = os.path.join(TOOLS_DIR, "venv", "bin", "python")
+# Inside the Mac app, this folder is the app's runtime: Python with its packages in python/, and ffmpeg,
+# ffprobe, whisper-server and the Swift helpers, already built, in bin/ (scripts/build_dmg.sh). Then nothing
+# comes from Homebrew, the venv or swiftc. Found from where this file really is, so it works however it's run.
+RUNTIME_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+if not os.path.isfile(os.path.join(RUNTIME_DIR, "python", "bin", "python3")):
+    RUNTIME_DIR = ""
+if RUNTIME_DIR:
+    os.environ["PATH"] = os.pathsep.join([os.path.join(RUNTIME_DIR, "bin"), os.path.join(RUNTIME_DIR, "python", "bin"),
+                                          os.environ.get("PATH", "")])
+    os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # the app's files stay as signed
+VENV_PY = os.path.join(RUNTIME_DIR, "python", "bin", "python3") if RUNTIME_DIR else os.path.join(TOOLS_DIR, "venv", "bin", "python")
 HOME_DIR = os.environ.get("SHOW_AND_TELL_HOME") or TOOLS_DIR
 NO_NATIVE = bool(os.environ.get("SHOW_AND_TELL_NO_NATIVE"))
 TEST_HOOKS = bool(os.environ.get("SHOW_AND_TELL_TEST"))
@@ -209,11 +219,36 @@ def compose(out_dir):
 
 # ---------------------------------------------------------------- overlay
 
+def prebuilt(src):
+    """The app's own build of a Swift helper (bin/overlay for overlay.swift), or ''."""
+    exe = os.path.join(RUNTIME_DIR, "bin", os.path.splitext(os.path.basename(src))[0]) if RUNTIME_DIR else ""
+    return exe if exe and os.path.isfile(exe) else ""
+
+
+def can_build():
+    return bool(prebuilt(OVERLAY_SRC) or shutil.which("swiftc"))
+
+
+def swift_build(src, out):
+    """Compile a Swift helper, or copy the app's build of it (a Mac without Xcode has no swiftc)."""
+    exe = prebuilt(src)
+    if exe:
+        try:
+            shutil.copyfile(exe, out)
+            os.chmod(out, 0o755)
+            return subprocess.CompletedProcess([], 0, "", "")
+        except OSError as e:
+            return subprocess.CompletedProcess([], 1, "", str(e))
+    if not shutil.which("swiftc"):
+        return subprocess.CompletedProcess([], 1, "", "swiftc is missing (install Xcode's command line tools)")
+    return subprocess.run(["swiftc", "-O", src, "-o", out], capture_output=True, text=True)
+
+
 def build_overlay():
     if NO_NATIVE:
         return
     """Compile overlay.swift and camera.swift once (and again when they change). Both are optional."""
-    if sys.platform != "darwin" or not shutil.which("swiftc"):
+    if sys.platform != "darwin" or not can_build():
         return
     build_camera()
     build_screen()
@@ -222,7 +257,7 @@ def build_overlay():
             return
         os.makedirs(os.path.dirname(OVERLAY_BIN), exist_ok=True)
         log("Building the overlay (clicks, pointing, drawing)...")
-        res = subprocess.run(["swiftc", "-O", OVERLAY_SRC, "-o", OVERLAY_BIN + ".tmp"], capture_output=True, text=True)
+        res = swift_build(OVERLAY_SRC, OVERLAY_BIN + ".tmp")
         if res.returncode == 0:
             os.replace(OVERLAY_BIN + ".tmp", OVERLAY_BIN)
             log("Overlay ready.")
@@ -251,7 +286,7 @@ def build_screen():
     when the source changes; its name, icon and signature are kept up to date every time. Signed ad hoc
     but identified by its bundle ID (not this build's hash), so the permission survives a rebuild.
     Optional: without it, Chrome's picker is used."""
-    if not SCREEN_APP or sys.platform != "darwin" or not shutil.which("swiftc"):
+    if not SCREEN_APP or sys.platform != "darwin" or not can_build():
         return
     if os.path.isdir(OLD_SCREEN_APP) and not os.path.exists(SCREEN_APP):
         os.rename(OLD_SCREEN_APP, SCREEN_APP)
@@ -263,7 +298,7 @@ def build_screen():
     try:
         if not (os.path.exists(exe) and os.path.getmtime(exe) >= os.path.getmtime(SCREEN_SRC)):
             os.makedirs(os.path.dirname(exe), exist_ok=True)
-            res = subprocess.run(["swiftc", "-O", SCREEN_SRC, "-o", exe + ".tmp"], capture_output=True, text=True)
+            res = swift_build(SCREEN_SRC, exe + ".tmp")
             if res.returncode != 0:
                 log("Screen bridge build failed; Chrome's picker is used.\n" + res.stderr[-800:])
                 return
@@ -405,7 +440,7 @@ def build_camera():
         if os.path.exists(CAMERA_BIN) and os.path.getmtime(CAMERA_BIN) >= os.path.getmtime(CAMERA_SRC):
             return
         os.makedirs(os.path.dirname(CAMERA_BIN), exist_ok=True)
-        res = subprocess.run(["swiftc", "-O", CAMERA_SRC, "-o", CAMERA_BIN + ".tmp"], capture_output=True, text=True)
+        res = swift_build(CAMERA_SRC, CAMERA_BIN + ".tmp")
         if res.returncode == 0:
             os.replace(CAMERA_BIN + ".tmp", CAMERA_BIN)
             log("Camera bridge ready (iPhone via Continuity Camera).")
@@ -939,7 +974,7 @@ def tts_ok():
         return False
     if not all(os.path.isfile(os.path.join(KOKORO_DIR, f)) for f in ("kokoro-v1.0.int8.onnx", "voices-v1.0.bin")):
         return False
-    return bool(glob.glob(os.path.join(TOOLS_DIR, "venv", "lib", "python*", "site-packages", "kokoro_onnx")))
+    return bool(glob.glob(os.path.join(os.path.dirname(os.path.dirname(VENV_PY)), "lib", "python*", "site-packages", "kokoro_onnx")))
 
 
 def tts_say(text, voice="", speed=1.05):

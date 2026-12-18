@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const server = require('./server');
 const { Terminal } = require('./terminal');
+const { Approvals } = require('./approvals');
+const firstRun = require('./first-run');
 
 if (process.env.SHOW_AND_TELL_APP_DATA) app.setPath('userData', process.env.SHOW_AND_TELL_APP_DATA);  // the e2e tests
 // record.py reads the page (what's under the pointer, demos) through DevTools, on 127.0.0.1 only. Not
@@ -16,7 +18,7 @@ app.commandLine.appendSwitch('remote-debugging-port', String(CDP_PORT));
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');  // replies read aloud
 nativeTheme.themeSource = 'dark';
 
-let win = null, term = null, origin = '', leaving = false, asking = false;
+let win = null, term = null, approvals = null, origin = '', leaving = false, asking = false;
 const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json');
 const prefs = () => { try { return JSON.parse(fs.readFileSync(prefsFile(), 'utf8')); } catch { return {}; } };
 const savePrefs = (p) => fs.writeFileSync(prefsFile(), JSON.stringify({ ...prefs(), ...p }));
@@ -93,6 +95,9 @@ function ipc() {
     return folder();
   });
   handle('claude:start', () => term.startClaude(folder()));
+  handle('claude:stop', () => term.stopClaude());
+  handle('approval:pending', () => approvals.pending());
+  handle('approval:answer', (v) => approvals.answer(String(v?.id || ''), String(v?.choice || '')));
   ipcMain.on('term:write', (e, d) => { if (ok(e) && typeof d === 'string') term.write(d); });
   ipcMain.on('term:resize', (e, s) => { if (ok(e)) term.resize(s || {}); });
 }
@@ -135,15 +140,22 @@ else {
     if (!yes) return;
     leaving = true;
     await server.end().catch(() => {});
-    term.stop();
+    term.stop(); approvals?.stop();
     app.quit();
   });
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
-    term = new Terminal({ send, dataDir: app.getPath('userData'), skillDir: server.skillDir(), cdpPort: CDP_PORT });
+    const own = !!server.runtimeDir();  // the one-download build: everything it runs is inside the app
+    if (own) server.linkRuntime();
+    approvals = new Approvals({ send, dataDir: app.getPath('userData') });
+    term = new Terminal({ send, dataDir: app.getPath('userData'), skillDir: server.skillDir(), cdpPort: CDP_PORT, approveSock: approvals.sock,
+      python: own ? server.python() : '', plugin: own ? server.skillDir() : '' });
     menu(); permissions(); ipc(); createWindow();
+    if (own) await firstRun.run(win, server.python(), path.join(server.skillDir(), 'scripts', 'fetch_models.py'));
     try { await connect(); } catch (e) {
-      dialog.showErrorBox("Show & Tell couldn't start", `The recorder's server didn't start: ${e.message}.\n\nIts log: ${server.LOG}\nIf this is a new Mac, run the skill's setup first: ${path.join(server.skillDir(), 'scripts', 'setup.sh')}`);
+      const help = own ? 'Quit and open Show & Tell again. If it happens again, the log says why.'
+        : `If this is a new Mac, run the skill's setup first: ${path.join(server.skillDir(), 'scripts', 'setup.sh')}`;
+      dialog.showErrorBox("Show & Tell couldn't start", `The recorder's server didn't start: ${e.message}.\n\nIts log: ${server.LOG}\n${help}`);
       leaving = true; term.stop(); app.quit(); return;
     }
     keepAlive();

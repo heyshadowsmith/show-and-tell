@@ -14,5 +14,9 @@ contextBridge.exposeInMainWorld('showAndTellApp', {
   folder: () => ipcRenderer.invoke('folder:get'),
   chooseFolder: () => ipcRenderer.invoke('folder:choose'),
   startClaude: () => ipcRenderer.invoke('claude:start'),
+  stopClaude: () => ipcRenderer.invoke('claude:stop'),
+  approvals: () => ipcRenderer.invoke('approval:pending'),
+  answer: (id, choice) => ipcRenderer.invoke('approval:answer', { id, choice }),
+  onAsk: on('approval:ask'), onGone: on('approval:gone'),
   onData: on('term:data'), onExit: on('term:exit'), onClaude: on('term:claude'), onToggle: on('term:toggle'),
 });

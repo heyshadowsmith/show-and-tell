@@ -11,8 +11,9 @@ const quote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 class Terminal {
   /** send(channel, payload) reaches the page; dataDir is the app's own folder. */
-  constructor({ send, dataDir, skillDir, cdpPort }) {
-    Object.assign(this, { send, skillDir, cdpPort, pidFile: path.join(dataDir, 'claude.pid') });
+  /** In the app's own build, python is its Python and plugin the folder Claude loads Show & Tell from. */
+  constructor({ send, dataDir, skillDir, cdpPort, python = '', plugin = '', approveSock = '' }) {
+    Object.assign(this, { send, skillDir, cdpPort, python, plugin, approveSock, pidFile: path.join(dataDir, 'claude.pid') });
     this.proc = null; this.buffer = ''; this.seq = 0; this.size = { cols: 80, rows: 24 }; this.claude = false;
     fs.rmSync(this.pidFile, { force: true });
     this.timer = setInterval(() => this.check(), 700);
@@ -27,6 +28,9 @@ class Terminal {
       SHOW_AND_TELL_APP: '1', SHOW_AND_TELL_CDP_PORT: String(this.cdpPort),
       ST_SKILL_DIR: this.skillDir, ST_CLAUDE_PID: this.pidFile, ST_SHIM: SHIM,
     });
+    if (this.python) env.ST_PY = this.python;
+    if (this.plugin) env.ST_PLUGIN = this.plugin;
+    if (this.approveSock) env.ST_APPROVE_SOCK = this.approveSock;  // permission requests go to the window
     return env;
   }
 
@@ -80,6 +84,20 @@ class Terminal {
     if (this.busy()) return false;
     // Ctrl+U first: a half-typed command must not run together with ours.
     this.write(`\x15cd ${quote(folder)} && ${this.shell === 'zsh' || this.shell === 'bash' ? 'claude' : quote(path.join(SHIM, 'st-claude'))}\r`);
+    return true;
+  }
+
+  /** End the connected Claude: Ctrl+C twice, as you would, then a plain kill if it's still there. */
+  async stopClaude() {
+    if (!this.claude) return false;
+    const pid = Number(fs.readFileSync(this.pidFile, 'utf8'));
+    this.write('\x03'); await new Promise((r) => setTimeout(r, 250)); this.write('\x03');
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      try { process.kill(pid, 0); } catch { this.check(); return true; }
+    }
+    try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+    this.check();
     return true;
   }
 

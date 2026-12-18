@@ -27,7 +27,10 @@ faster-whisper. The first transcription also downloads the Whisper model
 
 ## The Mac app
 
-`bash scripts/build_app.sh` builds **Show & Tell.app** and installs it in /Applications. It opens the
+`bash scripts/build_dmg.sh` builds the one-download app (`dist/Show-and-Tell-<version>-<chip>.dmg`): Python,
+ffmpeg, whisper-server and the Swift helpers ship inside it, Claude loads this skill as a plugin from it, and its
+first launch fetches the models (`scripts/fetch_models.py`). In that build the skill lives at `~/.show-and-tell/app`.
+`bash scripts/build_app.sh` builds a lighter **Show & Tell.app** that runs from this folder and installs it in /Applications. It opens the
 recorder without a Claude session, runs the server itself, and has a terminal (⌃`) where `claude`, or the
 **Start Claude** button, starts a session that connects by itself. When the app is open:
 

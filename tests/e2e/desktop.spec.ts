@@ -60,13 +60,50 @@ it.describe('the Mac app', () => {
     await expect(page.locator('#connect')).toContainText('1 message is waiting');
     await expect(page.locator('#claudeFolder')).toContainText('my project');
     await page.locator('#startClaude').click();
-    await expect(page.locator('#terminal')).toContainText('FAKE CLAUDE UP', { timeout: 20000 });
+    // The terminal stays out of sight, and once Claude is connected the session card goes away too:
+    // the presence line says so, and Stop sits in the conversation header.
     await expect(page.locator('#thread')).toContainText('Hello from the terminal', { timeout: 20000 });
-    await expect(page.locator('#connect')).toHaveCount(0);
+    await expect(page.locator('#terminal')).toHaveCount(0);
+    await expect(page.locator('#session')).toHaveCount(0);
+    await expect(page.locator('#stopClaude')).toBeVisible();
+    await page.locator('#hdTerm').click();
+    await expect(page.locator('#terminal')).toContainText('FAKE CLAUDE UP', { timeout: 20000 });
     await expect(page.locator('#termState')).toHaveText('Claude is running here');
     expect(read(path.join(home, 'claude.cwd')).trim()).toMatch(/my project$/);
     expect(read(path.join(home, 'claude.args'))).toMatch(/^\/show-and-tell /);
     expect(read(read(path.join(home, 'claude.got')).trim()), read(path.join(home, 'claude.err'))).toContain('Make the header blue');
+  });
+
+  it('Start Claude trusts its folder, and Stop ends it', async ({ desk: { page, home } }) => {
+    await page.locator('#startClaude').click();
+    await expect(page.locator('#stopClaude')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('#session')).toHaveCount(0);
+    const trusted = JSON.parse(read(path.join(home, '.claude.json')) || '{}').projects || {};
+    expect(Object.entries(trusted).some(([k, v]: [string, any]) => /my project$/.test(k) && v.hasTrustDialogAccepted)).toBe(true);
+    await page.locator('#stopClaude').click();
+    await expect(page.locator('#startClaude')).toBeVisible({ timeout: 10000 });
+  });
+
+  it("Claude's permission requests are answered with Allow and Deny cards", async ({ desk: { page, home } }) => {
+    const ask = (command: string) => new Promise<string>((resolve) => {
+      const p = require('node:child_process').execFile('python3', [path.join(DESKTOP, 'shell', 'st-approve')],
+        { env: { ...process.env, ST_APPROVE_SOCK: path.join(home, 'app', 'approve.sock') } }, (_e: unknown, out: string) => resolve(out));
+      p.stdin.end(JSON.stringify({ tool_name: 'Bash', tool_input: { command, description: 'Runs the tests' }, cwd: path.join(home, 'my project') }));
+    });
+    const first = ask('npm test');
+    const card = page.locator('.approval');
+    await expect(card).toContainText('Claude wants to run a command');
+    await expect(card).toContainText('npm test');
+    await card.getByRole('button', { name: 'Allow' }).click();
+    expect(JSON.parse(await first).hookSpecificOutput.decision.behavior).toBe('allow');
+    await expect(card).toHaveCount(0);
+    const second = ask('rm -rf build');
+    await page.locator('.approval').getByRole('button', { name: 'Deny' }).click();
+    expect(JSON.parse(await second).hookSpecificOutput.decision.behavior).toBe('deny');
+    const third = ask('ls');
+    await page.locator('.approval').getByRole('button', { name: 'More options…' }).click();
+    expect(await third).toBe('');  // no decision: Claude Code asks in the terminal, which opens
+    await expect(page.locator('#terminal')).toBeVisible();
   });
 
   it('typing claude connects it; other uses of claude run as typed; your shell files are used', async ({ desk: { page, home } }) => {
@@ -79,7 +116,7 @@ it.describe('the Mac app', () => {
     await page.keyboard.type('claude mcp list\n');
     await expect.poll(() => read(path.join(home, 'claude.args'))).toBe('mcp\nlist\n');
     await page.keyboard.type('claude --model opus -c\n');
-    await expect.poll(() => read(path.join(home, 'claude.args'))).toMatch(/^\/show-and-tell [^\n]+\n--model\nopus\n-c\n--allowedTools\n/);
+    await expect.poll(() => read(path.join(home, 'claude.args'))).toMatch(/^\/show-and-tell [^\n]+\n--model\nopus\n-c\n--settings\n\{"hooks":\{"PermissionRequest"[^\n]+st-approve[^\n]+\n--allowedTools\n/);
     await expect(page.locator('#presenceText')).toHaveText('Listening', { timeout: 20000 });
   });
 
