@@ -28,8 +28,9 @@ body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { 
 .openui-canvas .st-in { animation: st-in .2s cubic-bezier(.2, .7, .2, 1) both; }  /* quick: readable the moment it lands */
 @media (prefers-reduced-motion: reduce) { .openui-canvas .st-in { animation-duration: .01s; } }
 /* The instant skeleton (Stage.vue): a lime shimmer while Claude reads, and grey blocks that breathe. */
-@keyframes st-shimmer { from { left: -33%; } to { left: 100%; } }
-.st-shimmer { animation: st-shimmer 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
+/* transform, not left: the GPU slides it without a layout or repaint each frame */
+@keyframes st-shimmer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.st-shimmer { left: 0; will-change: transform; animation: st-shimmer 1.1s cubic-bezier(.4, 0, .2, 1) infinite; }
 @keyframes st-breathe { 50% { opacity: .45; } }
 .st-skel { background: #1a1f29; animation: st-breathe 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .st-shimmer, .st-skel { animation: none; } }
@@ -49,16 +50,19 @@ body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { 
 .st-dots::after { content: ''; animation: st-dots 1.6s steps(1) infinite; display: inline-block; width: 1.5em; text-align: left; }
 @media (prefers-reduced-motion: reduce) { .st-read { animation-duration: .01s; } .st-scanline, .st-dots::after { animation: none; } }
 /* Show me where (Spotlight.vue): the ring breathes so the eye finds it. */
-@keyframes st-spot { 50% { box-shadow: 0 0 0 8px rgba(196,241,65,.10), 0 0 40px rgba(196,241,65,.3); } }
-.st-spot { animation: st-spot 1.4s ease-in-out infinite; }
+/* The bigger glow sits on its own layer and only its opacity breathes (animating box-shadow repaints every frame). */
+.st-spot::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none; opacity: 0; will-change: opacity;
+  box-shadow: 0 0 0 8px rgba(196,241,65,.10), 0 0 40px rgba(196,241,65,.3); animation: st-spot 1.4s ease-in-out infinite; }
+@keyframes st-spot { 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .st-spot::after { animation: none; } }
 /* Choice (canvas/controls.ts): UI SDK's segmented control places its indicator with CSS variables. */
 .st-seg-ind { top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
   width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height); }
 [data-slot="segmented-control-item"] { appearance: none; border: 0 !important; background: transparent !important; box-shadow: none !important; }
 /* Read aloud (ClaudeMessage.vue): three bars that move while I speak. */
-.st-say-wave i { width: 2px; border-radius: 1px; background: #c4f141; animation: st-wave .9s ease-in-out infinite; }
+.st-say-wave i { width: 2px; height: 12px; border-radius: 1px; background: #c4f141; transform-origin: bottom; transform: scaleY(.25); animation: st-wave .9s ease-in-out infinite; }
 .st-say-wave i:nth-child(2) { animation-delay: .15s; } .st-say-wave i:nth-child(3) { animation-delay: .3s; }
-@keyframes st-wave { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+@keyframes st-wave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }  /* scale, not height: no layout per frame */
 
 /* Page themes (OpenUI Board theme=… / Option accent=…): every lime part takes the accent, because
    Tailwind's lime utilities read --color-lime. spectrum: each option card gets its own, by its tag. */
@@ -93,9 +97,12 @@ body[data-rec]:not([data-focus]) .controls.dock #btnStop [data-slot="button"] { 
 .cam-pick:hover, .cam-pick[aria-expanded="true"] { background: rgb(11 13 18 / .92); color: var(--ui-primary); }
 .cam-pick svg { width: 16px; height: 16px; }
 /* Skeleton placeholders (the screen picker while it finds screens and windows): a soft sweep. */
-.st-sk { background: linear-gradient(100deg, #1a1f29 30%, #252b37 50%, #1a1f29 70%) 0 0 / 300% 100%; animation: st-sk 1.4s ease-in-out infinite; }
-@keyframes st-sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .st-sk { animation: none; } }
+/* The sheen is a layer that slides (transform), not a background-position that repaints every frame. */
+.st-sk { position: relative; overflow: hidden; background: #1a1f29; }
+.st-sk::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #252b37 50%, transparent 70%);
+  transform: translateX(-100%); will-change: transform; animation: st-sk 1.4s ease-in-out infinite; }
+@keyframes st-sk { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .st-sk::after { animation: none; } }
 
 /* The Mac app (desktop/): its window has no title bar, so the header is the handle and leaves room for the
    window buttons. The terminal sits under the Canvas; "connect Claude" sits above the thread. */
