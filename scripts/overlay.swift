@@ -4,8 +4,7 @@
 //   - draws a ripple where you click, and a ring where you hold the pointer still,
 //   - lets you draw on the screen: Option-D to start, drag to draw, Option-D to finish,
 //   - turns Option-R into "send the clip" from any app,
-//   - frames every screen in red while recording,
-//   - floats Send / Discard buttons in the bottom-right corner (events send, discard).
+//   - frames every screen in red while recording.
 // Everything it draws is part of the screen, so it ends up in the recording.
 // It prints one JSON line per event (click, dwell, draw, send) to stdout, and
 // exits when stdin closes. No Accessibility permission is needed: clicks come
@@ -273,149 +272,6 @@ InstallEventHandler(GetApplicationEventTarget(), { _, ev, _ in
 }, 2, &specs, nil, nil)
 
 
-// MARK: - Floating Send / Discard buttons (recording mode)
-//
-// Copies of the recorder page's Discard and Send buttons, floating above every app,
-// so the clip can be sent or thrown away from anywhere. The page reports where its
-// buttons are on screen ("dock" on stdin) and these sit exactly on top of them, so
-// they look like the same buttons. Until it does, they wait in the bottom-right corner.
-let mutedText = NSColor(srgbRed: 0xcb / 255.0, green: 0xd5 / 255.0, blue: 0xe1 / 255.0, alpha: 1)
-
-final class DockView: NSView {
-    let started = Date()
-    var sendRect = NSRect.zero, discardRect = NSRect.zero
-    var matched = false
-    var hover: String? = nil
-    override var isFlipped: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.clear.set()
-        dirtyRect.fill()
-        if !matched {
-            let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 14, yRadius: 14)
-            NSColor(white: 0.07, alpha: 0.94).setFill()
-            bg.fill()
-        }
-        let secs = Int(Date().timeIntervalSince(started))
-        let time = String(format: "%02d:%02d", secs / 60, secs % 60)
-        let font = NSFont.systemFont(ofSize: 15, weight: .semibold)
-
-        // Discard gets its own dark background, so it reads over any app behind it.
-        NSColor(white: hover == "discard" ? 0.2 : 0.1, alpha: 0.94).setFill()
-        let dbg = NSBezierPath(roundedRect: discardRect, xRadius: 6, yRadius: 6)
-        dbg.fill()
-        NSColor(white: 1, alpha: 0.14).setStroke()
-        dbg.lineWidth = 1
-        dbg.stroke()
-        let dl = "Discard" as NSString
-        let dAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: hover == "discard" ? NSColor.white : mutedText]
-        let ds = dl.size(withAttributes: dAttrs)
-        dl.draw(at: NSPoint(x: discardRect.midX - ds.width / 2, y: discardRect.midY - ds.height / 2), withAttributes: dAttrs)
-
-        (hover == "send" ? recRed.blended(withFraction: 0.1, of: .white)! : recRed).setFill()
-        NSBezierPath(roundedRect: sendRect, xRadius: 6, yRadius: 6).fill()
-        let sl = "Send" as NSString
-        let sAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
-        let tAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.white]
-        let ss = sl.size(withAttributes: sAttrs), ts = (time as NSString).size(withAttributes: tAttrs)
-        let icon: CGFloat = 16, total = icon + 8 + ss.width + 10 + 1 + 11 + 14 + ts.width
-        var x = sendRect.midX - total / 2
-        // The page's Send icon: the logo's capture corners around a paper plane.
-        let box = NSRect(x: x - 2, y: sendRect.midY - 10, width: 20, height: 20), arm: CGFloat = 5.5
-        let corners = NSBezierPath()
-        corners.move(to: NSPoint(x: box.minX, y: box.minY + arm)); corners.line(to: NSPoint(x: box.minX, y: box.minY)); corners.line(to: NSPoint(x: box.minX + arm, y: box.minY))
-        corners.move(to: NSPoint(x: box.maxX - arm, y: box.minY)); corners.line(to: NSPoint(x: box.maxX, y: box.minY)); corners.line(to: NSPoint(x: box.maxX, y: box.minY + arm))
-        corners.move(to: NSPoint(x: box.maxX, y: box.maxY - arm)); corners.line(to: NSPoint(x: box.maxX, y: box.maxY)); corners.line(to: NSPoint(x: box.maxX - arm, y: box.maxY))
-        corners.move(to: NSPoint(x: box.minX + arm, y: box.maxY)); corners.line(to: NSPoint(x: box.minX, y: box.maxY)); corners.line(to: NSPoint(x: box.minX, y: box.maxY - arm))
-        corners.lineWidth = 1.7; corners.lineCapStyle = .round; corners.lineJoinStyle = .round
-        NSColor.white.setStroke(); corners.stroke()
-        let k = (icon - 5) / 24, oy = sendRect.midY - (icon - 5) / 2
-        x += 2.5
-        let plane = NSBezierPath()
-        plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k))
-        plane.move(to: NSPoint(x: x + 22 * k, y: oy + 2 * k)); plane.line(to: NSPoint(x: x + 15 * k, y: oy + 22 * k))
-        plane.line(to: NSPoint(x: x + 11 * k, y: oy + 13 * k)); plane.line(to: NSPoint(x: x + 2 * k, y: oy + 9 * k)); plane.close()
-        plane.lineWidth = 1.6; plane.lineJoinStyle = .round; plane.lineCapStyle = .round
-        NSColor.white.setStroke(); plane.stroke()
-        x += icon + 8
-        sl.draw(at: NSPoint(x: x, y: sendRect.midY - ss.height / 2), withAttributes: sAttrs)
-        x += ss.width + 10
-        NSColor(white: 1, alpha: 0.35).setFill()
-        NSRect(x: x, y: sendRect.midY - 9, width: 1, height: 18).fill()
-        x += 11
-        let on = Int(Date().timeIntervalSince1970 / 0.6) % 2 == 0
-        NSColor(white: 1, alpha: on ? 1 : 0.35).setFill()
-        NSBezierPath(ovalIn: NSRect(x: x, y: sendRect.midY - 4, width: 8, height: 8)).fill()
-        (time as NSString).draw(at: NSPoint(x: x + 14, y: sendRect.midY - ts.height / 2), withAttributes: tAttrs)
-    }
-
-    override func mouseDown(with e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil)
-        if sendRect.contains(p) { Ctl.shared.hotkey(2) }
-        else if discardRect.contains(p) { emit(["type": "discard"]) }
-    }
-    // The panel never becomes active, so cursor rects don't apply and exit events get missed.
-    // Instead, poll where the mouse is: show the hand over a button, and hand the cursor
-    // back (once) the moment it leaves, so it never stays a hand over other apps.
-    var handShown = false
-    func pollHover() {
-        guard let w = window, w.isVisible else { return }
-        let m = NSEvent.mouseLocation
-        let local = convert(w.convertPoint(fromScreen: m), from: nil)
-        let h: String? = !w.frame.contains(m) ? nil : sendRect.contains(local) ? "send" : discardRect.contains(local) ? "discard" : nil
-        if h != nil { NSCursor.pointingHand.set(); handShown = true }
-        else if handShown { NSCursor.arrow.set(); handShown = false }
-        if h != hover { hover = h; needsDisplay = true }
-    }
-}
-
-var dockPanel: NSPanel? = nil
-var dockView: DockView? = nil
-
-func makeDock() {
-    let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
-                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-    p.isOpaque = false
-    p.backgroundColor = .clear
-    p.hasShadow = false
-    p.becomesKeyOnlyIfNeeded = true
-    p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    let v = DockView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-    p.contentView = v
-    dockPanel = p
-    dockView = v
-    Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in v.needsDisplay = true }
-    Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in v.pollHover() }
-    // If the page doesn't say where its buttons are, sit in the bottom-right corner.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-        guard !v.matched, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let size = NSSize(width: 384, height: 62), vf = screen.visibleFrame
-        p.setFrame(NSRect(x: vf.maxX - size.width - 14, y: vf.minY + 14, width: size.width, height: size.height), display: false)
-        v.frame = NSRect(origin: .zero, size: size)
-        v.discardRect = NSRect(x: 8, y: 8, width: 120, height: size.height - 16)
-        v.sendRect = NSRect(x: 136, y: 8, width: size.width - 144, height: size.height - 16)
-        p.orderFrontRegardless()
-    }
-}
-
-// "dock dx dy dw dh sx sy sw sh": the page's Discard and Send buttons, in screen points
-// with the origin at the top-left of the main display (as CSS screenX/screenY).
-func placeDock(_ n: [CGFloat]) {
-    guard n.count == 8, let p = dockPanel, let v = dockView else { return }
-    let d = NSRect(x: n[0], y: n[1], width: n[2], height: n[3]), s = NSRect(x: n[4], y: n[5], width: n[6], height: n[7])
-    let u = d.union(s)
-    let h = NSScreen.screens.first?.frame.height ?? 0
-    p.setFrame(NSRect(x: u.minX, y: h - u.maxY, width: u.width, height: u.height), display: false)
-    v.frame = NSRect(origin: .zero, size: u.size)
-    v.discardRect = d.offsetBy(dx: -u.minX, dy: -u.minY)
-    v.sendRect = s.offsetBy(dx: -u.minX, dy: -u.minY)
-    v.matched = true
-    v.needsDisplay = true
-    p.orderFrontRegardless()
-}
-
 // MARK: - Status mode (overlay --status)
 //
 // Runs for the whole conversation, separate from the recording overlay. It reads
@@ -631,17 +487,10 @@ if CommandLine.arguments.contains("--status") {
 registerHotKey(kVK_ANSI_D, id: 1)
 registerHotKey(kVK_ANSI_R, id: 2)
 Ctl.shared.setup()
-makeDock()
 
 // Quit when the recorder closes our stdin (clip sent, discarded, or the server died).
 DispatchQueue.global().async {
-    while let line = readLine() {
-        let parts = line.split(separator: " ")
-        if parts.first == "dock" {
-            let nums = parts.dropFirst().compactMap { Double($0) }.map { CGFloat($0) }
-            DispatchQueue.main.async { placeDock(nums) }
-        }
-    }
+    while readLine() != nil {}
     DispatchQueue.main.async { exit(0) }
 }
 emit(["type": "ready", "screens": NSScreen.screens.map { ["w": $0.frame.width, "h": $0.frame.height] }])

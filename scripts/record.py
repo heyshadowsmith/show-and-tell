@@ -36,6 +36,7 @@ mimetypes.add_type("text/plain", ".oui")  # OpenUI Lang pages for the Canvas
 import os
 import queue
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -96,6 +97,31 @@ PAGE_GONE_AFTER = 20 * 60  # fallback: end the session when the page hasn't been
 CLAUDE_AWAY = 5 * 60  # no listener for this long (or ever): the app offers to start Claude
 CLOSE_GRACE = 10  # after the page says it is closing, end unless it comes back (a reload) within this many seconds
 
+class Wake:
+    """A pipe that wakes canvas_watch() out of its kqueue wait."""
+
+    def __init__(self):
+        self.r, self.w = os.pipe()
+        os.set_blocking(self.r, False)
+        os.set_blocking(self.w, False)
+
+    def set(self):
+        try:
+            os.write(self.w, b"x")
+        except OSError:
+            pass  # already pending
+
+    def drain(self):
+        try:
+            while os.read(self.r, 64):
+                pass
+        except OSError:
+            pass
+
+
+CANVAS_WAKE = Wake()
+
+
 class StateLock:
     """The lock around S. Leaving `with LOCK:` counts as "the state may have changed" and wakes whoever
     waits in LOCK.wait_change() (the page's live stream, the listener, the status overlay), so they wait
@@ -105,6 +131,7 @@ class StateLock:
     def __init__(self):
         self._cond = threading.Condition(threading.Lock())
         self.gen = 0
+        self._canvas = None
 
     def __enter__(self):
         self._cond.acquire()
@@ -112,6 +139,10 @@ class StateLock:
 
     def __exit__(self, *exc):
         self.gen += 1
+        canvas = S.get("canvas")
+        if canvas is not self._canvas:  # a new Canvas page: point canvas_watch() at its file
+            self._canvas = canvas
+            CANVAS_WAKE.set()
         self._cond.notify_all()
         self._cond.release()
 
@@ -666,9 +697,6 @@ def start_overlay(m):
                 if ev.get("type") == "send":
                     update(m["id"], stop=True)  # the page sees this and sends the clip
                     continue
-                if ev.get("type") == "discard":
-                    update(m["id"], discard=True)  # the page sees this and throws the clip away
-                    continue
                 if ev.get("type") in ("click", "dwell") and "gx" in ev:
                     # Point at code, not pixels: what element is under the pointer in the Canvas.
                     el = cdp.element_at(ev["gx"], ev["gy"], f"http://localhost:{CTX['port']}")
@@ -729,6 +757,43 @@ def status_overlay(line):
 
 
 EDGE_GLOW = bool(os.environ.get("SHOW_AND_TELL_EDGE_GLOW"))
+
+
+def canvas_watch():
+    """Wake the page's live stream the moment Claude writes the Canvas file (streaming a page in, or
+    editing it), through kqueue: no checking the file 10 times a second while a page is up. It watches
+    the file (writes, appends) and its folder (an editor that saves by replacing the file)."""
+    kq, fds, watching = select.kqueue(), [], None
+    flags = select.KQ_EV_ADD | select.KQ_EV_CLEAR
+    vnode = select.KQ_NOTE_WRITE | select.KQ_NOTE_EXTEND | select.KQ_NOTE_ATTRIB | select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME
+    kq.control([select.kevent(CANVAS_WAKE.r, select.KQ_FILTER_READ, flags)], 0, 0)
+    while not S["ended"]:
+        with LOCK.quiet():
+            c = S["canvas"] or {}
+            f = os.path.join(c["dir"], c["file"]) if c.get("dir") else None
+        evs = []
+        if f != watching or not fds:
+            for fd in fds:
+                os.close(fd)  # closing a descriptor removes its kevents
+            fds, watching = [], f
+            for path in ([f, os.path.dirname(f)] if f else []):
+                try:
+                    fd = os.open(path, 0x8000)  # O_EVTONLY: watch without keeping the volume busy
+                except OSError:
+                    continue
+                fds.append(fd)
+                kq.control([select.kevent(fd, select.KQ_FILTER_VNODE, flags, vnode)], 0, 0)
+        try:
+            # No timeout while nothing changes; 2 s only if the file isn't there yet (to retry opening it).
+            evs = kq.control(None, 8, None if len(fds) == 2 or not f else 2)
+        except (OSError, InterruptedError):
+            time.sleep(0.5)
+        CANVAS_WAKE.drain()
+        if any(e.ident != CANVAS_WAKE.r for e in evs):
+            if any(e.fflags & (select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME) for e in evs) or any(e.ident == (fds[1] if len(fds) > 1 else -1) for e in evs):
+                watching = None  # replaced or moved: open the file again
+            with LOCK:
+                pass  # wakes the live stream, which reads the new text
 
 
 def status_watch():
@@ -1162,7 +1227,7 @@ def new_message(**fields):
     return m
 
 
-PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "discard", "take",
+PUBLIC = ("id", "role", "kind", "state", "step", "error", "text", "duration", "transcript", "shots", "created", "stop", "take",
           "output", "code", "steps")
 RUN_TIMEOUT = 10 * 60
 RUN_OUTPUT_MAX = 20000
@@ -1553,10 +1618,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         self.wfile.write(b": ping\n\n"); self.wfile.flush(); beat = time.time()
                     if ended:
                         return
-                    # Wait for a change instead of checking every 50 ms. While a Canvas file is up, still
-                    # look at it 10 times a second (Claude writes it directly, streaming a page in).
-                    # (A change made outside the lock still shows within half a second.)
-                    LOCK.wait_change(gen, 0.1 if f else 0.5)
+                    # Wait for a change instead of checking every 50 ms; canvas_watch() turns a write to
+                    # the Canvas file into one. (A change made outside the lock shows within 0.5 s.)
+                    LOCK.wait_change(gen, 0.5)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
         if path == "/claude-spark.png":
@@ -1780,22 +1844,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with LOCK:
                     S["messages"].remove(m)
                 shutil.rmtree(m["dir"], ignore_errors=True)
-            return self._send(200, {"ok": True})
-        if path == "/api/dock":
-            # Where the page's Discard and Send buttons are on screen, so the overlay's
-            # floating copies sit exactly on top of them.
-            m = self._msg(url.query)
-            proc = m and m.get("_overlay")
-            try:
-                nums = [float(v) for v in json.loads(body or b"[]")][:8]
-            except (ValueError, TypeError):
-                nums = []
-            if proc and proc.poll() is None and len(nums) == 8:
-                try:
-                    proc.stdin.write("dock " + " ".join(f"{v:.1f}" for v in nums) + "\n")
-                    proc.stdin.flush()
-                except OSError:
-                    pass
             return self._send(200, {"ok": True})
         if path == "/api/toast":
             # Page notices show in the screen's bottom-left corner; the page shows its own if this fails.
@@ -2111,6 +2159,7 @@ def serve(args, extra):
         status_overlay("idle")
     threading.Thread(target=overlays, daemon=True).start()
     threading.Thread(target=status_watch, daemon=True).start()
+    threading.Thread(target=canvas_watch, daemon=True).start()
     write_json(SESSION_PATH, {"port": port, "pid": os.getpid(), "dir": out_dir, "cdp": cdp.PORT, "app": IN_APP})
     log(f"Conversation open at http://localhost:{port}/ saving to {out_dir}")
     try:
