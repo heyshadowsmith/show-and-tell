@@ -75,7 +75,7 @@ function drag(e: PointerEvent) {
     <div class="term-grip" role="separator" aria-orientation="horizontal" aria-label="Terminal height" tabindex="0" :data-on="dragging ? '' : undefined"
          @pointerdown="drag" @keydown.up.prevent="height = clampH(height + 24)" @keydown.down.prevent="height = clampH(height - 24)"></div>
     <div class="term-bar">
-      <b>Terminal</b><span id="termState">{{ terminal.claude ? 'Claude is running here' : 'Type claude to start one that’s connected' }}</span>
+      <b>Terminal</b><span id="termState">{{ terminal.claude ? 'Running here' : 'Type claude to start one that’s connected' }}</span>
       <button type="button" aria-label="Hide the terminal" title="Hide (⌃`). It keeps running" @click="toggleTerminal(false)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
       </button>

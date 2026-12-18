@@ -22,25 +22,25 @@ const state = computed<State>(() => {
   return 'stopped';
 });
 const label = computed(() => ({
-  stopped: 'Claude isn’t running', starting: 'Starting Claude…', connected: 'Connected', working: 'Working', elsewhere: 'Connected from another terminal',
+  stopped: 'Not running', starting: 'Starting…', connected: 'Connected', working: 'Working', elsewhere: 'Connected from another terminal',
 }[state.value]));
 // Starting for a while usually means Claude Code wants something in the terminal (a login, say).
 const slow = computed(() => state.value === 'starting' && terminal.startedAt > 0 && now.value - terminal.startedAt > 20000);
 </script>
 
 <template>
-  <section v-if="state === 'stopped' || slow" id="session" class="session" :data-state="state" aria-label="Claude session">
+  <section v-if="state === 'stopped' || slow" id="session" class="session" :data-state="state" aria-label="Session">
     <div class="session-row">
       <i class="session-dot" aria-hidden="true"></i>
       <b id="sessionState">{{ label }}</b>
-      <button id="claudeFolder" type="button" class="where" :title="`Claude works in ${terminal.folder}. Click to change`" :aria-label="`Folder: ${name}. Change`" @click="chooseFolder">
+      <button id="claudeFolder" type="button" class="where" :title="`Working in ${terminal.folder}. Click to change`" :aria-label="`Folder: ${name}. Change`" @click="chooseFolder">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
         <span>{{ name }}</span>
       </button>
       <button v-if="state === 'stopped'" id="startClaude" type="button" class="go" :disabled="terminal.starting" @click="startClaude">Try again</button>
     </div>
     <p v-if="state === 'stopped'" id="connect">{{ waiting ? `${waiting} message${waiting === 1 ? ' is' : 's are'} waiting for it.` : 'It didn’t start. The log may say why.' }}</p>
-    <p v-else-if="slow" class="slow">Taking a while. Claude may need something from you in the log.</p>
+    <p v-else-if="slow" class="slow">Taking a while. It may need something from you in the log.</p>
     <button type="button" class="log" :aria-pressed="terminal.open" @click="toggleTerminal()">{{ terminal.open ? 'Hide log' : 'Show log' }}</button>
   </section>
 </template>

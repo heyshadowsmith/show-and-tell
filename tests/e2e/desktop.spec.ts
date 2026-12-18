@@ -71,7 +71,7 @@ it.describe('the Mac app', () => {
       await expect(page.locator('#stopClaude')).toHaveCount(0);
       await page.locator('#hdTerm').click();
       await expect(page.locator('#terminal')).toContainText('FAKE CLAUDE UP', { timeout: 20000 });
-      await expect(page.locator('#termState')).toHaveText('Claude is running here');
+      await expect(page.locator('#termState')).toHaveText('Running here');
       expect(read(path.join(home, 'claude.cwd')).trim()).toMatch(/my project$/);
       expect(read(path.join(home, 'claude.args'))).toMatch(/^\/show-and-tell /);
       expect(read(read(path.join(home, 'claude.got')).trim()), read(path.join(home, 'claude.err'))).toContain('Make the header blue');
@@ -103,7 +103,7 @@ it.describe('the Mac app', () => {
     });
     const first = ask('npm test');
     const card = page.locator('.approval');
-    await expect(card).toContainText('Claude wants to run a command');
+    await expect(card).toContainText('Needs your OK to run a command');
     await expect(card).toContainText('npm test');
     await card.getByRole('button', { name: 'Allow' }).click();
     expect(JSON.parse(await first).hookSpecificOutput.decision.behavior).toBe('allow');
@@ -141,7 +141,7 @@ it.describe('the Mac app', () => {
     const before = (await ping(port)).pid;
     expect(spawnSync('python3', [path.join(SCRIPTS, 'record.py'), '--end'], { env }).status).toBe(0);
     await expect.poll(async () => { const p = await ping(port); return !!p && !p.ended && p.pid !== before; }, { timeout: 25000 }).toBe(true);
-    await expect(page.locator('#presenceText')).toHaveText('Claude isn’t running', { timeout: 20000 });
+    await expect(page.locator('#presenceText')).toHaveText('Not running', { timeout: 20000 });
     await expect(page.locator('#terminal')).toContainText('kept-42', { timeout: 20000 });  // the shell didn't restart
   });
 
