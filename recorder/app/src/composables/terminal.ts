@@ -1,18 +1,18 @@
-// The Mac app's terminal (desktop/): the panel under the Canvas, and starting a Claude that's already
-// connected. In a browser there's no bridge, so none of this shows.
+// The Mac app's terminal (desktop/): the panel under the Canvas, and the Claude the app runs in it
+// (started when the app opens, stopped when it closes). In a browser there's no bridge, so none of this shows.
 import { computed, nextTick, reactive, watch } from 'vue';
 import { ui, server, conn, toast } from '../store';
 
 type Size = { cols: number; rows: number };
 type Off = () => void;
 export type AppBridge = {
-  open(size: Size): Promise<{ seq: number; buffer: string; claude: boolean }>;
+  open(size: Size): Promise<{ seq: number; buffer: string; claude: boolean; starting?: boolean }>;
   write(data: string): void; resize(size: Size): void;
   folder(): Promise<string>; chooseFolder(): Promise<string>; startClaude(): Promise<boolean>; stopClaude(): Promise<boolean>;
   approvals(): Promise<Approval[]>; answer(id: string, choice: 'allow' | 'deny' | 'terminal'): Promise<boolean>;
   onAsk(fn: (a: Approval) => void): Off; onGone(fn: (id: string) => void): Off;
   onData(fn: (d: { seq: number; data: string }) => void): Off; onExit(fn: () => void): Off;
-  onClaude(fn: (on: boolean) => void): Off; onToggle(fn: () => void): Off;
+  onClaude(fn: (on: boolean) => void): Off; onStarting?(fn: (on: boolean) => void): Off; onToggle(fn: () => void): Off;
 };
 /** A permission request from Claude (desktop/approvals.js), waiting for Allow or Deny. */
 export type Approval = { id: string; tool: string; input: Record<string, any>; cwd: string; at: number };
@@ -24,7 +24,8 @@ export const terminal = reactive({
   used: false,     // it has been opened: it stays mounted after that, only hidden
   ready: false,    // the shell is attached
   claude: false,   // a connected Claude is running in it
-  starting: false,
+  starting: false,  // Start was pressed
+  launching: false, // the app is starting Claude (on open, or again after it ended)
   folder: '',
   focus: 0,        // goes up when the panel should take the keyboard
   stopping: false,
@@ -35,7 +36,7 @@ export const terminal = reactive({
 
 /** No Claude to answer: none listening (or lately), none working, none running in the terminal. */
 export const needsClaude = computed(() => inApp && ui.loaded && !conn.lost && !ui.ended && !!server.claudeAway
-  && !terminal.claude && !server.messages.some((m) => m.state === 'claimed'));
+  && !terminal.claude && !terminal.launching && !terminal.starting && !server.messages.some((m) => m.state === 'claimed'));
 
 export function toggleTerminal(on = !terminal.open) {
   terminal.open = on;
@@ -68,6 +69,7 @@ if (bridge) {
   document.body.setAttribute('data-app', '');
   bridge.folder().then((f) => { terminal.folder = f; });
   bridge.onClaude((on) => { if (terminal.claude && !on) terminal.endedAt = Date.now(); terminal.claude = on; });
+  bridge.onStarting?.((on) => { terminal.launching = on; });
   bridge.onToggle(() => toggleTerminal());
   bridge.approvals().then((list) => { terminal.approvals = list; });
   bridge.onAsk((a) => { if (!terminal.approvals.some((x) => x.id === a.id)) terminal.approvals = [...terminal.approvals, a]; });

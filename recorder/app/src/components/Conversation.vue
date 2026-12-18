@@ -13,7 +13,7 @@ import { bindPreview } from '../composables/camera';
 import Thread from './Thread.vue';
 import Dock from './Dock.vue';
 import SessionPanel from './SessionPanel.vue';
-import { inApp, needsClaude, terminal, stopClaude } from '../composables/terminal';
+import { inApp, needsClaude, terminal } from '../composables/terminal';
 
 const preview = ref<HTMLVideoElement | null>(null);
 onMounted(() => bindPreview(preview.value));
@@ -23,10 +23,10 @@ setInterval(() => { now.value = Date.now(); }, 1000);
 // Up and answering: the app's own Claude, or one from another terminal. Right after Stop its listener can still
 // look connected for a bit, so a Claude elsewhere only counts 30 s after the app's own one ended.
 const connected = computed(() => working.value || (terminal.claude && !server.claudeAway)
-  || (!terminal.claude && !terminal.starting && server.claudeListening && now.value - terminal.endedAt > 30000));
+  || (!terminal.claude && !terminal.starting && !terminal.launching && server.claudeListening && now.value - terminal.endedAt > 30000));
 const takeOn = computed(() => { void ui.take.on; return takeRunning(); });
 const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Connecting…' : working.value ? 'Working' : server.claudeListening ? 'Listening'
-  : needsClaude.value ? 'No Claude yet' : inApp && terminal.claude && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
+  : needsClaude.value ? 'Claude isn’t running' : inApp && (terminal.launching || terminal.claude) && server.claudeAway ? 'Claude is starting…' : 'Busy, back soon'));
 </script>
 
 <template>
@@ -56,11 +56,6 @@ const presence = computed(() => (conn.lost ? 'Lost contact' : !ui.loaded ? 'Conn
         <Tip :text="takeOn ? 'Stop the demo recording' : 'Record a demo'" v-slot="{ props }">
           <button v-bind="props" id="hdTake" type="button" class="ht" :data-rec="takeOn ? '' : undefined" aria-label="Record a demo" :aria-pressed="takeOn" @click="toggleTake">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M3 15h18M8 5v4M16 5v4M8 15v4M16 15v4"/></svg>
-          </button>
-        </Tip>
-        <Tip v-if="inApp && terminal.claude" :text="terminal.stopping ? 'Stopping Claude…' : 'Stop Claude'" v-slot="{ props }">
-          <button v-bind="props" id="stopClaude" type="button" class="ht" aria-label="Stop Claude" :disabled="terminal.stopping" @click="stopClaude">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>
           </button>
         </Tip>
         <Tip :text="ui.clearConfirm ? 'Click again to clear everything' : 'Clear the conversation'" v-slot="{ props }">

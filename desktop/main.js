@@ -19,6 +19,8 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');  //
 nativeTheme.themeSource = 'dark';
 
 let win = null, term = null, approvals = null, origin = '', leaving = false, asking = false;
+// Claude runs while the app is open: started at launch, started again when it ends, stopped on quit.
+let autoClaude = true, claudeSince = 0, quickEnds = 0;
 const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json');
 const prefs = () => { try { return JSON.parse(fs.readFileSync(prefsFile(), 'utf8')); } catch { return {}; } };
 const savePrefs = (p) => fs.writeFileSync(prefsFile(), JSON.stringify({ ...prefs(), ...p }));
@@ -31,6 +33,24 @@ async function connect() {
   const next = `http://localhost:${port}`;
   if (next !== origin) { origin = next; await win.loadURL(`${origin}/?auto=1`).catch(() => {}); }
 }
+/** The terminal reports Claude starting or ending. One that ends is started again, unless it ended within
+ *  20 s twice in a row (not logged in, say): then the session panel offers a retry instead of looping. */
+function claudeChanged(on) {
+  if (on) { claudeSince = Date.now(); return; }
+  if (leaving || !autoClaude) return;
+  quickEnds = Date.now() - claudeSince < 20000 ? quickEnds + 1 : 0;
+  if (quickEnds >= 2) { autoClaude = false; return; }
+  term.markStarting();
+  setTimeout(() => { if (!leaving && autoClaude && !term.claude) term.startClaude(folder()).catch(() => {}); }, 1500);
+}
+function startClaude() { autoClaude = true; quickEnds = 0; return term.startClaude(folder()); }
+/** A new folder: Claude moves there (stopped, then started in it). */
+async function moveClaude() {
+  if (!term.claude) return;
+  autoClaude = false;
+  try { await term.stopClaude(); } finally { await startClaude().catch(() => {}); }
+}
+
 /** Ended or crashed (Claude ran --end, say): start the next one. The page rejoins it by itself. */
 async function keepAlive() {
   let misses = 0;
@@ -91,11 +111,11 @@ function ipc() {
   handle('folder:get', () => folder());
   handle('folder:choose', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'Where should Claude work?', buttonLabel: 'Choose', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] });
-    if (!r.canceled && r.filePaths[0]) savePrefs({ folder: r.filePaths[0] });
+    if (!r.canceled && r.filePaths[0] && r.filePaths[0] !== folder()) { savePrefs({ folder: r.filePaths[0] }); moveClaude(); }
     return folder();
   });
-  handle('claude:start', () => term.startClaude(folder()));
-  handle('claude:stop', () => term.stopClaude());
+  handle('claude:start', () => startClaude());
+  handle('claude:stop', () => { autoClaude = false; return term.stopClaude(); });
   handle('approval:pending', () => approvals.pending());
   handle('approval:answer', (v) => approvals.answer(String(v?.id || ''), String(v?.choice || '')));
   ipcMain.on('app:busy', (e, busy) => { if (ok(e) && win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(!busy); });
@@ -120,8 +140,7 @@ async function mayQuit() {
   const rec = await server.busy();
   const what = rec === 'take' ? 'A demo is recording. Quitting stops it and deletes it.'
     : rec === 'clip' ? 'A clip is recording. Quitting throws it away.'
-    : term.claude ? 'Claude is running in the terminal. Quitting stops it.'
-    : term.busy() ? 'Something is still running in the terminal. Quitting stops it.' : '';
+    : term.busy() && !term.claude ? 'Something is still running in the terminal. Quitting stops it.' : '';
   if (!what) return true;
   const { response } = await dialog.showMessageBox(win, { type: 'warning', message: 'Quit Show & Tell?', detail: what, buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1 });
   return response === 0;
@@ -140,6 +159,7 @@ else {
     asking = false;
     if (!yes) return;
     leaving = true;
+    await term.stopClaude().catch(() => {});  // closing the app turns Claude off, cleanly
     await server.end().catch(() => {});
     term.stop(); approvals?.stop();
     app.quit();
@@ -149,7 +169,8 @@ else {
     const own = !!server.runtimeDir();  // the one-download build: everything it runs is inside the app
     if (own) server.linkRuntime();
     approvals = new Approvals({ send, dataDir: app.getPath('userData') });
-    term = new Terminal({ send, dataDir: app.getPath('userData'), skillDir: server.skillDir(), cdpPort: CDP_PORT, approveSock: approvals.sock,
+    const termSend = (channel, v) => { send(channel, v); if (channel === 'term:claude') claudeChanged(v); };
+    term = new Terminal({ send: termSend, dataDir: app.getPath('userData'), skillDir: server.skillDir(), cdpPort: CDP_PORT, approveSock: approvals.sock,
       python: own ? server.python() : '', plugin: own ? server.skillDir() : '' });
     menu(); permissions(); ipc(); createWindow();
     if (own) await firstRun.run(win, server.python(), path.join(server.skillDir(), 'scripts', 'fetch_models.py'));
@@ -160,5 +181,6 @@ else {
       leaving = true; term.stop(); app.quit(); return;
     }
     keepAlive();
+    if (!process.env.SHOW_AND_TELL_NO_AUTO_CLAUDE) startClaude().catch((e) => console.error(e));  // opening the app turns Claude on
   });
 }

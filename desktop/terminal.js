@@ -14,7 +14,7 @@ class Terminal {
   /** In the app's own build, python is its Python and plugin the folder Claude loads Show & Tell from. */
   constructor({ send, dataDir, skillDir, cdpPort, python = '', plugin = '', approveSock = '' }) {
     Object.assign(this, { send, skillDir, cdpPort, python, plugin, approveSock, pidFile: path.join(dataDir, 'claude.pid') });
-    this.proc = null; this.buffer = ''; this.seq = 0; this.size = { cols: 80, rows: 24 }; this.claude = false;
+    this.proc = null; this.buffer = ''; this.seq = 0; this.size = { cols: 80, rows: 24 }; this.claude = false; this.launching = 0;
     fs.rmSync(this.pidFile, { force: true });
     this.timer = setInterval(() => this.check(), 700);
   }
@@ -56,7 +56,7 @@ class Terminal {
     proc.onExit(() => { if (this.proc === proc) { this.proc = null; this.buffer = ''; this.send('term:exit', {}); this.check(); } });
   }
 
-  open(size, cwd) { this.resize(size); this.start(cwd); return { seq: this.seq, buffer: this.buffer, claude: this.claude }; }
+  open(size, cwd) { this.resize(size); this.start(cwd); return { seq: this.seq, buffer: this.buffer, claude: this.claude, starting: !!this.launching }; }
   write(data) { this.proc?.write(data); }
   resize({ cols, rows } = {}) {
     if (!(cols > 1 && rows > 1 && cols < 1000 && rows < 1000)) return;
@@ -79,13 +79,17 @@ class Terminal {
 
   /** Start a connected Claude in a folder. False if something is already running in the terminal. */
   async startClaude(folder) {
+    this.markStarting();
     this.start(folder);
     await this.settled();
-    if (this.busy()) return false;
+    if (this.busy()) { this.launching = 0; this.check(); return false; }
     // Ctrl+U first: a half-typed command must not run together with ours.
     this.write(`\x15cd ${quote(folder)} && ${this.shell === 'zsh' || this.shell === 'bash' ? 'claude' : quote(path.join(SHIM, 'st-claude'))}\r`);
     return true;
   }
+
+  /** Claude is on its way (the page shows "Starting Claude…"), until it's up or 30 s go by. */
+  markStarting() { if (!this.launching) { this.launching = Date.now(); this.send('term:starting', true); } }
 
   /** End the connected Claude: Ctrl+C twice, as you would, then a plain kill if it's still there. */
   async stopClaude() {
@@ -105,6 +109,7 @@ class Terminal {
     let on = false;
     try { const pid = Number(fs.readFileSync(this.pidFile, 'utf8')); on = pid > 1 && !!this.proc && process.kill(pid, 0); } catch { /* none */ }
     if (on !== this.claude) { this.claude = on; this.send('term:claude', on); }
+    if (this.launching && (on || !this.proc || Date.now() - this.launching > 30000)) { this.launching = 0; this.send('term:starting', false); }
   }
 
   stop() { clearInterval(this.timer); const p = this.proc; this.proc = null; try { p?.kill(); } catch { /* gone */ } }

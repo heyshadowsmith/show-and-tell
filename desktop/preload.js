@@ -19,5 +19,5 @@ contextBridge.exposeInMainWorld('showAndTellApp', {
   approvals: () => ipcRenderer.invoke('approval:pending'),
   answer: (id, choice) => ipcRenderer.invoke('approval:answer', { id, choice }),
   onAsk: on('approval:ask'), onGone: on('approval:gone'),
-  onData: on('term:data'), onExit: on('term:exit'), onClaude: on('term:claude'), onToggle: on('term:toggle'),
+  onData: on('term:data'), onExit: on('term:exit'), onClaude: on('term:claude'), onStarting: on('term:starting'), onToggle: on('term:toggle'),
 });
